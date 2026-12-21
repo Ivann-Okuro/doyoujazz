@@ -150,13 +150,30 @@ export async function prepareOffline() {
   if (!('serviceWorker' in navigator)) return false
   navigator.storage?.persist?.().catch(() => {})
   const reg = await navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'})
-  // ready resolves on the first fully installed version. A failed update leaves
-  // the previous, usable version active.
-  const ready = await navigator.serviceWorker.ready
+  reg.addEventListener('updatefound', () => {
+    const worker = reg.installing
+    worker?.addEventListener('statechange', () => {
+      if (worker.state === 'installed' && reg.active) document.body.dataset.update = 'ready'
+    })
+  })
   if (reg.waiting) document.body.dataset.update = 'ready'
+  // Safari can resolve ready while the worker is still activating.
+  const {active} = await navigator.serviceWorker.ready
+  if (active.state !== 'activated') {
+    await new Promise((resolve, reject) => {
+      function check() {
+        if (active.state === 'activated') resolve()
+        else if (active.state === 'redundant') reject(new Error())
+        else return
+        active.removeEventListener('statechange', check)
+      }
+      active.addEventListener('statechange', check)
+      check()
+    })
+  }
   return new Promise(resolve => {
     const channel = new MessageChannel()
     channel.port1.onmessage = e => { channel.port1.close(); resolve(e.data) }
-    ready.active.postMessage('check-offline', [channel.port2])
+    active.postMessage('check-offline', [channel.port2])
   })
 }

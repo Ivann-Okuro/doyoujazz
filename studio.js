@@ -539,6 +539,11 @@ function editor() {
   if (!past) $('#addSet').onclick = () => editSets([...current().sets, []], () => {
     $('#program').scrollTop = $('#program').scrollHeight
   })
+  // WebView decides whether scrolling can be cancelled at touchstart.
+  // Register before the first touch; ordinary swipes keep their native scroll.
+  if (!past) $('#sets').addEventListener('touchmove', e => {
+    if (dragging && e.cancelable) e.preventDefault()
+  }, {passive:false})
   renderSets()
 }
 function editSets(sets, done) {
@@ -678,7 +683,7 @@ function startDrag(event, row, from, index) {
     }
   }
   function draw(time) {
-    locate(previousTime ? Math.min(time - previousTime, 80) : 0)
+    locate(previousTime ? Math.max(0, Math.min(time - previousTime, 80)) : 0)
     previousTime = time
     frame = requestAnimationFrame(draw)
   }
@@ -698,9 +703,6 @@ function startDrag(event, row, from, index) {
     row.classList.add('origin')
     draw(performance.now())
   }
-  // Allow normal list scrolling until a long press picks the song up.
-  function blockScroll(e) { if (ghost && e.cancelable) e.preventDefault() }
-  handle.addEventListener('touchmove',blockScroll,{passive:false})
   handle.onpointermove = e => {
     if (e.pointerId !== pointerId) return
     pointer = e.clientY
@@ -710,7 +712,6 @@ function startDrag(event, row, from, index) {
   }
   function end(commit) {
     clearTimeout(timer)
-    handle.removeEventListener('touchmove',blockScroll)
     if (ghost && commit) locate()
     cancelAnimationFrame(frame)
     handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null
@@ -753,10 +754,12 @@ function updateStatus(text) {
 }
 async function cacheApp() {
   if (platform.native) return
+  const firstVisit = !navigator.serviceWorker?.controller
   const delayed = setTimeout(() => updateStatus('Для первой загрузки нужен интернет. Закройте приложение и откройте снова при подключении.'), 30000)
   try {
     if (!await platform.prepareOffline()) throw new Error()
     updateStatus('Готово к работе без сети')
+    if (firstVisit && !dialog.open && !$('#notice').textContent) notice(offline)
   } catch {
     updateStatus('Не удалось проверить офлайн-версию. Откройте приложение при подключении к интернету.')
   } finally {

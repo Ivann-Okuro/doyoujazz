@@ -1,6 +1,6 @@
 // These are filled from the final site by assemblePwa, including locally hosted fonts and artwork.
 const prefix = `do-you-jazz:${self.registration.scope}:`
-const cacheName = prefix + '4bc2f8c5268f32d057b6'
+const cacheName = prefix + 'f37b4ee439587f0f2374'
 const files = [
   'assets/OFL-lobster.txt',
   'assets/OFL-manrope.txt',
