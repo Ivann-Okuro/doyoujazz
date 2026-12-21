@@ -120,6 +120,13 @@ button.key{padding:0 .92rem;flex:none;border:1px solid #1d1109}
   display:flex;align-items:center;justify-content:space-between;gap:10px
 }
 .heading{padding:16px var(--gutter) 12px}
+.heading h1{overflow-wrap:normal}
+.heading .key{flex-shrink:1;overflow-wrap:normal}
+.shortTitle{display:none}
+@container (width <= 355px) or (width < 19.5rem){
+  #new .longTitle{display:none}
+  #new .shortTitle{display:inline}
+}
 .selector{margin:0 var(--gutter) 2px}
 .selector button:first-child{flex:1.42}
 .selector button{min-height:48px}
@@ -292,7 +299,8 @@ textarea{user-select:text;resize:vertical;line-height:1.5}
   background:linear-gradient(103deg,#af763c,#ffe9ac 32%,#d4a86d 85%,#946130);box-shadow:inset 0 1px 1px #ffecaa,0 2px 3px #000d;border-radius:4px
 }
 .reels span{flex:1;padding:4px}
-#count b{display:inline-block;margin-left:7px;padding:3px 10px;font-size:.84rem}
+#count{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px}
+#count b{padding:3px 10px;font-size:.84rem}
 .sample{width:66px;padding:8px;margin-top:20px}
 .sample .dot{width:42px;height:42px;font-size:24px;margin:auto;overflow:hidden}
 .dial{
@@ -333,8 +341,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;margin-top:-6px;width:24
 .search input{background:none;box-shadow:none;border:none;height:46px;min-height:46px;padding-left:8px}
 .search input:focus{outline:none}
 .search:focus-within{outline:2px solid var(--gold)}
-.label{color:var(--muted);font-size:.82rem}
-.label button{color:var(--gold);font-size:.82rem}
+.label{color:var(--muted);font-size:.82rem;gap:6px}
+.label button{flex:none;max-width:50%;color:var(--gold);font-size:.82rem}
 .label button[aria-pressed=true]{text-decoration:underline;text-underline-offset:5px}
 .label svg{width:16px;height:16px}
 #songs{
@@ -395,6 +403,9 @@ input[type=range]::-webkit-slider-thumb{appearance:none;margin-top:-6px;width:24
 }
 .picking small{-webkit-line-clamp:1}
 @media(max-width:360px){
+  .label{padding-block:4px}
+  .label,.label button{font-size:.78rem}
+  #count b{padding-inline:6px}
   .song{padding-inline:9px;gap:8px}
   .name{font-size:.875rem}
   .dots{gap:3px;max-width:89px}
@@ -407,7 +418,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;margin-top:-6px;width:24
 .concert h2{margin-top:4px;font-size:clamp(1.24rem,5.9vw,1.55rem)}
 #copy,#pick{flex:auto}
 #program{margin-top:7px;padding:0 calc(var(--gutter) - 2px) 20px}
-.grip-hint{display:flex;align-items:center;justify-content:center;gap:5px;font-size:.75rem;min-height:40px;color:var(--muted)}
+.grip-hint{display:flex;align-items:center;justify-content:center;gap:5px;font-size:.75rem;min-height:40px;padding-block:5px;color:var(--muted)}
 .grip-hint svg{width:15px}
 .set{
   --trim:#843321;background:var(--paper);color:var(--ink);margin-bottom:19px;
@@ -488,18 +499,15 @@ input[type=range]::-webkit-slider-thumb{appearance:none;margin-top:-6px;width:24
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
-}/* В узком окне с крупным системным шрифтом оставляем заголовки целыми. */
-.shortTitle{display:none}
+}
+/* В узком окне с крупным системным шрифтом оставляем заголовки целыми. */
 @container (width < 19.5rem){
-  #new .longTitle{display:none}
-  #new .shortTitle{display:inline}
   .heading h1{font-size:min(1.75rem,9.2cqw)}
   .heading .key{font-size:min(.875rem,4.65cqw)}
   .date{font-size:min(.98rem,4.72cqw)}
   .stats{font-size:min(.83rem,4.18cqw)}
   .selector button{font-size:min(.875rem,4.65cqw)}
   .stub button{font-size:min(.875rem,4.4cqw)}
-  .search input::placeholder{font-size:4.55cqw}
   .keys button{font-size:min(.75rem,4.25cqw)}
   .track .name{font-size:min(.9rem,5.3cqw)}
   .controls button{padding-inline:9px}

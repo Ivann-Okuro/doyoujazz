@@ -336,7 +336,7 @@ function catalog() {
     </div>` : `<div class="heading"><h1>Репертуар</h1>
       <button class="key brass" id="addTrack">${icon('plus')}Трек</button></div>`}
     <div class="controls">
-      <label class="search">${icon('search')}<input id="search" type="search" placeholder="Найти песню" aria-label="Найти песню" value="${esc(query)}"></label>
+      <label class="search">${icon('search')}<input id="search" type="search" placeholder="Поиск" aria-label="Найти песню" value="${esc(query)}"></label>
       <button class="key ${filters.size ? 'brass' : ''}" id="filter">${icon('filter')}Фильтр${filters.size ? ` · ${filters.size}` : ''}</button>
     </div>
     <div class="label"><span id="count"></span>
