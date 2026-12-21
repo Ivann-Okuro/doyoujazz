@@ -145,6 +145,19 @@ export async function exportTape(library, share) {
   setTimeout(() => URL.revokeObjectURL(download.href), 60000)
 }
 
+function activated(worker) {
+  return new Promise((resolve, reject) => {
+    if (!worker) return reject(new Error())
+    function check() {
+      if (worker.state === 'activated') resolve(worker)
+      else if (worker.state === 'redundant') reject(new Error())
+      else return
+      worker.removeEventListener('statechange', check)
+    }
+    worker.addEventListener('statechange', check)
+    check()
+  })
+}
 export async function prepareOffline() {
   if (native) return true
   if (!('serviceWorker' in navigator)) return false
@@ -157,20 +170,8 @@ export async function prepareOffline() {
     })
   })
   if (reg.waiting) document.body.dataset.update = 'ready'
-  // Safari can resolve ready while the worker is still activating.
-  const {active} = await navigator.serviceWorker.ready
-  if (active.state !== 'activated') {
-    await new Promise((resolve, reject) => {
-      function check() {
-        if (active.state === 'activated') resolve()
-        else if (active.state === 'redundant') reject(new Error())
-        else return
-        active.removeEventListener('statechange', check)
-      }
-      active.addEventListener('statechange', check)
-      check()
-    })
-  }
+  // Safari may still be activating. If install fails, ready would never resolve.
+  const active = await activated(reg.active || reg.waiting || reg.installing)
   return new Promise(resolve => {
     const channel = new MessageChannel()
     channel.port1.onmessage = e => { channel.port1.close(); resolve(e.data) }

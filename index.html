@@ -16,8 +16,12 @@
   <link rel="icon" type="image/png" href="assets/icon-192.png">
   <link rel="apple-touch-icon" href="assets/icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="modulepreload" href="library.js">
+  <link rel="modulepreload" href="catalog.js">
+  <link rel="modulepreload" href="platform.js">
+  <link rel="modulepreload" href="effects.js">
   <link rel="stylesheet" href="studio.css">
-  <script type="module" src="studio.js"></script>
+  <script type="module" src="studio.js" fetchpriority="high"></script>
 </head>
 <body>
   <div class="desk" aria-hidden="true">

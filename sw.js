@@ -1,6 +1,6 @@
 // These are filled from the final site by assemblePwa, including locally hosted fonts and artwork.
 const prefix = `do-you-jazz:${self.registration.scope}:`
-const cacheName = prefix + 'f37b4ee439587f0f2374'
+const cacheName = prefix + '7844723c25998cd8ea83'
 const files = [
   'assets/OFL-lobster.txt',
   'assets/OFL-manrope.txt',
@@ -49,12 +49,27 @@ const files = [
 const urls = new Set(files.map(file => new URL(file, self.registration.scope).href))
 const index = new URL('index.html', self.registration.scope).href
 
-self.addEventListener('install', event => {
-  // Keep the last working version active until a complete replacement is ready
-  // and all windows using the old code have closed.
-  event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll([...urls].map(url => new Request(url, {cache: 'reload'})))))
-})
+// Limit simultaneous downloads on mobile networks. The new worker becomes
+// eligible for activation only when every file has been saved. If interrupted,
+// the next install can resume the same content-addressed cache.
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const cache = await caches.open(cacheName)
+  const saved = new Set((await cache.keys()).map(key => key.url))
+  const pending = [...urls].filter(url => !saved.has(url))
+  const mode = self.registration.active ? 'no-cache' : 'default'
+  while (pending.length) {
+    const batch = pending.splice(0, 5).map(url => new Request(url, {cache:mode}))
+    await cache.addAll(batch)
+    if (!self.registration.active) {
+      const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true})
+      for (const client of windows) {
+        if (client.url.startsWith(self.registration.scope)) {
+          client.postMessage({type:'jazz-progress', done:urls.size - pending.length, total:urls.size})
+        }
+      }
+    }
+  }
+})()))
 
 self.addEventListener('activate', event => event.waitUntil((async () => {
   for (const key of await caches.keys()) {

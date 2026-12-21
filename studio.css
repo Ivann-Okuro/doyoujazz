@@ -1,13 +1,13 @@
-@font-face{font-family:Manrope;src:url(assets/manrope1.woff2);font-weight:600}
-@font-face{font-family:Manrope;src:url(assets/manrope3.woff2);font-weight:800}
-@font-face{font-family:Playfair;src:url(assets/playfairdisplay0.woff2);font-weight:700}
-@font-face{font-family:Oswald;src:url(assets/oswald0.woff2);font-weight:600}
+@font-face{font-family:Manrope;src:url(assets/manrope1.woff2);font-weight:600;font-display:swap}
+@font-face{font-family:Manrope;src:url(assets/manrope3.woff2);font-weight:800;font-display:swap}
+@font-face{font-family:Playfair;src:url(assets/playfairdisplay0.woff2);font-weight:700;font-display:swap}
+@font-face{font-family:Oswald;src:url(assets/oswald0.woff2);font-weight:600;font-display:swap}
 :root{
   --cream:#f7e8c9;--gold:#ffd790;--muted:#c1b49f;--ink:#211c18;
   --gutter:clamp(12px,4vw,19px);
   --panel:radial-gradient(ellipse 120% 70% at 34% 0%,#916d4940,transparent 79%),
     linear-gradient(115deg,#15181617,#0a080975),url(assets/hide.webp) center top/490px;
-  --paper:url(assets/paper.webp) center/354px;
+  --paper:url(assets/paper.webp) center/354px #f4dbae;
   --metal:linear-gradient(110deg,#fff0 10%,#fff5 30%,#fff0 60%,#9b51042b 90%),
     linear-gradient(#edc47d,#eabb6d 48%,#d89b47 95%,#b57838),url(assets/satin.webp) center/310px;
   --dark-key:linear-gradient(#474441,#33302d 42%,#262320 86%,#26221e),url(assets/satin.webp) center/240px;
@@ -46,7 +46,7 @@ button, input, select, .scroll, .track{overflow-wrap:anywhere}
 }
 #stage{
   display:flex;flex-direction:column;min-height:0;flex:1;
-  background:var(--panel);outline:none;box-shadow:inset 0 0 15px 2px #0009;
+  background:var(--panel);background-color:#241c18;outline:none;box-shadow:inset 0 0 15px 2px #0009;
 }
 .scroll{min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;scroll-padding-block:10px}
 .scroll::-webkit-scrollbar{display:none}
@@ -214,7 +214,7 @@ button.key{padding:0 .92rem;flex:none;border:1px solid #1d1109}
 /* Поля и листы действий */
 dialog{
   --inset:20px;
-  background:var(--panel);width:min(calc(100% - 22px),395px);color:var(--cream);
+  background:var(--panel);background-color:#241c18;width:min(calc(100% - 22px),395px);color:var(--cream);
   max-height:calc(100vh - 28px);
   max-height:calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overscroll-behavior:contain;scrollbar-width:thin;overflow-y:auto;

@@ -755,15 +755,19 @@ function updateStatus(text) {
 async function cacheApp() {
   if (platform.native) return
   const firstVisit = !navigator.serviceWorker?.controller
-  const delayed = setTimeout(() => updateStatus('Для первой загрузки нужен интернет. Закройте приложение и откройте снова при подключении.'), 30000)
+  const progress = event => {
+    const data = event.data
+    if (data?.type === 'jazz-progress') updateStatus(`Подготовка к работе без сети: ${data.done} из ${data.total}`)
+  }
   try {
+    navigator.serviceWorker?.addEventListener('message', progress)
     if (!await platform.prepareOffline()) throw new Error()
     updateStatus('Готово к работе без сети')
     if (firstVisit && !dialog.open && !$('#notice').textContent) notice(offline)
   } catch {
     updateStatus('Не удалось проверить офлайн-версию. Откройте приложение при подключении к интернету.')
   } finally {
-    clearTimeout(delayed)
+    navigator.serviceWorker?.removeEventListener('message', progress)
   }
 }
 function backstage() {
