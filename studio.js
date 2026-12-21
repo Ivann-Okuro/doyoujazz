@@ -1,0 +1,843 @@
+import {
+  covers, kinds, day, currentShow, newId, replace, saveShow, removeShow, updateSongs, updateTags,
+  selectSongs, moveSong, programText
+} from './library.js'
+import * as platform from './platform.js'
+import {colorWheel, depart} from './effects.js'
+
+const $ = (q, area = document) => area.querySelector(q)
+const $$ = (q, area = document) => Array.from(area.querySelectorAll(q))
+const stage = $('#stage')
+const dialog = $('#modal')
+const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`
+const esc = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
+const hex = color => '#' + (color & 0xffffff).toString(16).padStart(6, '0')
+const version = $('meta[name=version]').content
+const plural = (n, forms) => `${n} ${forms[n % 100 > 10 && n % 100 < 20 ? 2 : n % 10 === 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 ? 1 : 2]}`
+const songsCount = n => plural(n, ['песня', 'песни', 'песен'])
+const setsCount = n => plural(n, ['сет', 'сета', 'сетов'])
+function dateLabel(date) {
+  return new Date(`${date}T12:00:00`).toLocaleDateString('ru', {
+    day: 'numeric', month: 'long', year: 'numeric'
+  }).replace(/\s*г\.$/, '')
+}
+let db, saving = false
+const current = () => currentShow(db)
+let noticeTimer
+function notice(text) {
+  clearTimeout(noticeTimer)
+  $('#notice').textContent = text
+  noticeTimer = setTimeout(() => { $('#notice').textContent = '' }, 2500)
+}
+async function commit(next, done) {
+  if (saving) return
+  saving = true
+  try {
+    await platform.persist(next)
+  } catch (error) {
+    const message = error.message?.includes('другой вкладке') ? error.message :
+      'Не удалось записать изменения. Проверьте свободное место и повторите попытку.'
+    const target = $('#confirm[open]') || $('#modal[open]')
+    if (target) feedback(target, message)
+    else notice(message)
+    return
+  } finally {
+    saving = false
+  }
+  db = next
+  done?.()
+}
+let page = 'home', archive = false, dateRendered
+function updateArchive() {
+  if (!db || dateRendered === day() || saving || dragging) return
+  if (page === 'home') renderTickets()
+  else if (page !== 'library' && current()?.date < day()) {
+    closeSheets()
+    show('editor')
+  }
+  dateRendered = day()
+}
+window.addEventListener('focus', updateArchive)
+document.addEventListener('visibilitychange', updateArchive)
+setInterval(updateArchive, 60_000)
+let query = '', filters = new Set(), onlyChosen = false
+const titles = { home: 'Концерты', library: 'Репертуар', editor: 'Сет-лист', picker: 'Выбор песен' }
+
+function show(next, scroll = 0) {
+  if (next !== page) {
+    filters.clear()
+    query = ''
+    onlyChosen = false
+  }
+  page = next
+  document.title = `Do You Jazz? — ${titles[page]}`
+  $$('nav button').forEach(button => {
+    if (button.dataset.page === next) button.setAttribute('aria-current', 'page')
+    else button.removeAttribute('aria-current')
+  })
+  $('nav').hidden = page === 'picker'
+  if (page === 'home') home()
+  else if (page === 'editor') editor()
+  else catalog()
+  const list = $('.scroll', stage)
+  if (list) list.scrollTop = scroll
+  stage.focus({ preventScroll: true })
+}
+function goHome() {
+  if (page === 'editor') archive = current()?.date < day()
+  show('home')
+}
+function artSource(art, photo) {
+  if (photo) return `data:image/jpeg;base64,${photo}`
+  return `assets/${art === 'Sax' || art === 'Mic' ? '' : 'print_'}${art.toLowerCase()}.webp`
+}
+function home() {
+  stage.innerHTML = `
+    <div class="heading"><h1>Концерты</h1>
+      <button class="key brass" id="new" aria-label="Новый концерт">${icon('plus')}<span class="longTitle">Новый концерт</span><span class="shortTitle">Создать</span></button>
+    </div>
+    <div class="selector" role="group" aria-label="Концерты по дате">
+      <button aria-pressed="${!archive}"><i class="light"></i>Предстоящие</button>
+      <button aria-pressed="${archive}">${icon('archive')}Архив</button>
+    </div>
+    <section class="scroll" id="cards" aria-label="${archive ? 'Архив' : 'Предстоящие концерты'}"></section>`
+  $('#new').onclick = () => concertForm()
+  $$('.selector button').forEach((b,i) => b.onclick = () => {
+    archive = !!i
+    renderTickets()
+  })
+  renderTickets()
+}
+function renderTickets() {
+  const {concerts} = db
+  const today = day()
+  dateRendered = today
+  const ids = concerts.map((c, i) => i)
+    .filter(i => (concerts[i].date < today) === archive)
+    .sort((a,b) => (archive ? -1 : 1) * concerts[a].date.localeCompare(concerts[b].date) || b - a)
+  $$('.selector button').forEach((b,i) => b.setAttribute('aria-pressed', !!i === archive))
+  $('#cards').setAttribute('aria-label', archive ? 'Архив' : 'Предстоящие концерты')
+  $('#cards').innerHTML = ids.map(i => {
+    const c = concerts[i], name = esc(c.name)
+    return `<article class="ticket ${c.mic ? 'mic' : ''}" aria-label="${name}">
+      <div class="stock">
+        <button class="face" data-open="${i}" aria-label="${name}, ${dateLabel(c.date)}. Открыть сет-лист">
+          <img class="${c.photo ? 'snapshot' : ''}" alt="" src="${artSource(c.art,c.photo)}" draggable="false">
+          <span class="date">${dateLabel(c.date)}</span>
+          <span class="event">${name}</span>
+          <span class="stats">${icon('notes')}${setsCount(c.sets.length)}<span>·</span>${songsCount(c.sets.flat().length)}</span>
+          <span class="kind">#${kinds[c.kind]} ${c.example ? '<small>Пример</small>' : ''}</span>
+        </button>
+        <div class="stub">
+          <button data-edit="${i}" aria-label="Изменить концерт: ${name}">${icon('edit')}Изменить</button>
+          <button data-open="${i}" aria-label="Сет-лист: ${name}">Сет-лист ${icon('arrow')}</button>
+        </div>
+      </div></article>`
+  }).join('') || `<div class="empty"><h2>${archive ? 'Архив пуст' : 'Концертов пока нет'}</h2>
+    <p>${archive ? 'После выступления программа появится здесь.' : 'Нажмите «Новый концерт», чтобы собрать программу.'}</p></div>`
+  $('#cards').scrollTop = 0
+  $$('[data-open]').forEach(b => b.onclick = () => {
+    const currentId = concerts[Number(b.dataset.open)].id
+    if (currentId === db.currentId) show('editor')
+    else commit({...db, currentId}, () => show('editor'))
+  })
+  $$('[data-edit]').forEach(b => b.onclick = () => concertForm(concerts[Number(b.dataset.edit)]))
+}
+function feedback(target, text) {
+  const info = $('.feedback', target)
+  info.textContent = text
+  if (text) info.scrollIntoView({block:'nearest'})
+}
+function closeSheets() {
+  for (const el of $$('dialog[open]').reverse()) el.close()
+}
+// Общий лист действий. Поля именованы, нативный dialog удерживает фокус.
+function sheet(title, html, submit, apply = 'Сохранить', cancel, dialog = $('#modal')) {
+  dialog.innerHTML = `<form>
+    <div class="bar"><h2 id="${dialog.getAttribute('aria-labelledby')}">${esc(title)}</h2>
+      <button type="button" class="touch dismiss" aria-label="Закрыть">${icon('close')}</button></div>
+    ${html}
+    <p class="feedback" role="alert"></p>
+    ${submit ? `<div class="actions">
+      <button type="button" class="key cancel">Отмена</button>
+      <button type="submit" class="key brass">${apply}</button></div>` : ''}
+  </form>`
+  const close = () => {
+    if (saving) return
+    dialog.close()
+    if (cancel) cancel()
+  }
+  $('.dismiss',dialog).onclick = close
+  if (submit) {
+    $('.cancel',dialog).onclick = close
+    $('form', dialog).onsubmit = event => {
+      event.preventDefault()
+      submit(new FormData(event.target))
+    }
+  }
+  dialog.oncancel = e => { e.preventDefault(); close() }
+  dialog.onclick = e => { if (e.target === dialog) close() }
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+}
+function nameField(label, value = '', placeholder = '') {
+  return `<label>${label}<input name="title" type="text" placeholder="${placeholder}"
+    required pattern=".*\\S.*" maxlength="120" autocomplete="off" value="${esc(value)}"></label>`
+}
+function deletion(what, name, warning, perform) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'danger'
+  button.innerHTML = icon('trash') + what
+  button.onclick = () => sheet(`Удалить «${name}»?`, `<p>${warning}</p>`, perform, 'Удалить', null, $('#confirm'))
+  $('form',dialog).append(button)
+}
+function concertForm(c) {
+  const past = c && c.date < day()
+  const prints = Object.keys(covers)
+  let art = c?.art || prints[db.concerts.length % prints.length]
+  let photo = c?.photo ?? null, kind = c?.kind || 'Concert'
+  sheet(c ? 'Изменить концерт' : 'Новый концерт', `
+    ${nameField('Название концерта', c?.name, 'Например, Джаз на крыше')}
+    <label>Дата <input name="date" type="date" required value="${c?.date || day()}"
+      ${past ? 'disabled' : `min="${day()}"`} max="9999-12-31"></label>
+    <p class="hint" id="past">${past ? 'Сыгранный концерт · архив' : ''}</p>
+    ${c ? '' : `<div class="stepper"><label for="setcount">Количество сетов</label><div>
+      <button class="touch" id="minusSet" type="button" aria-label="Уменьшить">${icon('minus')}</button>
+      <input id="setcount" name="count" type="number" inputmode="numeric" min="1" max="999" value="2" required>
+      <button class="touch" id="plusSet" type="button" aria-label="Увеличить">${icon('plus')}</button>
+    </div></div>`}
+    <div class="kinds" role="group" aria-label="Тип выступления"><p>Тип выступления</p>
+      ${Object.entries(kinds).map(([key, label]) => `<button type="button" class="key" data-kind="${key}"
+        aria-pressed="${kind === key}">#${label}</button>`).join('')}</div>
+    <button type="button" id="chooseArt"></button>`, form => {
+    const name = form.get('title').trim(), date = past ? c.date : form.get('date')
+    if (!name) return invalid('Введите название.')
+    if (!past && date < day()) return feedback(dialog, 'Выберите сегодняшнюю или будущую дату.')
+    const sets = c?.sets || Array.from({length:Number(form.get('count'))}, () => [])
+    const mic = ['Mic','Bass','Trumpet','City','Winter','Tape'].includes(art)
+    const updated = {id:c?.id || newId(), name, date, sets, art, photo, kind, mic, example:false}
+    commit(saveShow(db,updated), () => {
+      dialog.close()
+      archive = date < day()
+      if (!c) return pick(updated)
+      show(page)
+      $(`[data-edit="${db.concerts.indexOf(updated)}"]`)?.scrollIntoView({block:'nearest'})
+      notice('Концерт сохранён')
+    })
+  }, c ? 'Сохранить' : `Выбрать песни ${icon('arrow')}`)
+  $$('[data-kind]').forEach(b => b.onclick = () => {
+    kind = b.dataset.kind
+    $$('[data-kind]').forEach(el => el.setAttribute('aria-pressed', el === b))
+  })
+  const preview = () => {
+    $('#chooseArt').innerHTML = `<img alt="" src="${artSource(art,photo)}">
+      <span>Выбрать обложку<small>${photo ? 'Своя картинка' : covers[art]}</small></span>${icon('arrow')}`
+  }
+  preview()
+  $('#chooseArt').onclick = () => {
+    const gallery = $('#art')
+    sheet('Обложка', `<button type="button" class="key brass" id="upload">${icon('import')}Выбрать из файлов</button>
+      <p class="hint">Снимок обрежем по центру и сохраним в билете.</p>
+      <div class="prints">${prints.map(key => `<button type="button" aria-pressed="${key === art && !photo}"
+        data-print="${key}" title="${covers[key]}"><img src="${artSource(key)}" alt="${covers[key]}"></button>`).join('')}</div>`,
+      null, null, null, gallery)
+    $$('[data-print]').forEach(b => b.onclick = () => {
+      art = b.dataset.print
+      photo = null
+      preview()
+      gallery.close()
+    })
+    $('#upload').onclick = async e => {
+      const button = e.currentTarget
+      try {
+        const file = await platform.choosePhoto()
+        if (!file || !button.isConnected || !gallery.open) return
+        photo = file
+        preview()
+        gallery.close()
+      } catch {
+        feedback(gallery, 'Не удалось открыть картинку. Попробуйте другой файл.')
+      }
+    }
+  }
+  const date = $('[name=date]')
+  date.oninput = () => {
+    $('#past').textContent = date.value && date.value < day() ? 'Выберите сегодняшнюю или будущую дату.' : ''
+  }
+  if (!c) {
+    const count = $('#setcount')
+    count.oninput = () => {
+      $('#minusSet').disabled = Number(count.value) <= 1
+      $('#plusSet').disabled = Number(count.value) >= 999
+    }
+    $('#plusSet').onclick = () => { count.stepUp(); count.oninput() }
+    $('#minusSet').onclick = () => { count.stepDown(); count.oninput() }
+  } else {
+    deletion('Удалить концерт', c.name, 'Концерт и его программа будут удалены. Песни останутся в репертуаре.', () => {
+      const index = db.concerts.indexOf(c)
+      commit(removeShow(db,c), () => {
+        closeSheets()
+        const ticket = $(`[data-edit="${index}"]`)?.closest('.ticket')
+        if (!ticket) { archive = past; show('home'); return }
+        const scroll = $('#cards').scrollTop
+        depart(ticket, true)
+        show('home', scroll)
+      })
+    })
+  }
+}
+
+// В режиме выбора отметки — это черновик. Порядок уже составленных сетов сохраняется.
+let draft, chosen, targetSet
+function pick(concert, set = 0) {
+  draft = concert
+  chosen = new Set(draft.sets.flat().map(s => s.id))
+  targetSet = set
+  query = ''
+  filters.clear()
+  show('picker')
+}
+function applySelection() {
+  if (draft.date < day()) return show('editor')
+  const updated = selectSongs(draft, db.songs, chosen, targetSet)
+  commit(saveShow(db,updated), () => {
+    show('editor')
+    if (targetSet) $(`[data-set="${targetSet}"]`).scrollIntoView({block:'start'})
+  })
+}
+function dots(song) {
+  const items = song.tags
+  return `<span class="dots" aria-label="${esc(items.map(t => t.name).join(', '))}">${items.map(t =>
+    `<span class="dot" style="--color:${hex(t.color)}" title="${esc(t.name)}">${esc(t.emoji)}</span>`
+  ).join('')}</span>`
+}
+function tagButtons(selection) {
+  return db.tags.map((t, i) => `
+    <button type="button" class="tag" data-tag="${i}" aria-pressed="${selection.has(t.id)}" style="--color:${hex(t.color)}">
+      <span>${esc(t.emoji)}</span>${esc(t.name)}
+    </button>`).join('')
+}
+function connectTags(selection) {
+  $$('.tag', dialog).forEach(b => b.onclick = () => {
+    const id = db.tags[Number(b.dataset.tag)].id
+    if (selection.has(id)) selection.delete(id)
+    else selection.add(id)
+    b.setAttribute('aria-pressed', selection.has(id))
+  })
+}
+function catalog() {
+  const picking = page === 'picker'
+  stage.innerHTML = `
+    ${picking ? `<div class="bar picking">
+      <button class="touch" id="goBack" aria-label="Назад">${icon('back')}</button>
+      <div><h2>Выбор песен</h2><small>${esc(draft.name)}</small></div>
+    </div>` : `<div class="heading"><h1>Репертуар</h1>
+      <button class="key brass" id="addTrack">${icon('plus')}Трек</button></div>`}
+    <div class="controls">
+      <label class="search">${icon('search')}<input id="search" type="search" placeholder="Найти песню" aria-label="Найти песню" value="${esc(query)}"></label>
+      <button class="key ${filters.size ? 'brass' : ''}" id="filter">${icon('filter')}Фильтр${filters.size ? ` · ${filters.size}` : ''}</button>
+    </div>
+    <div class="label"><span id="count"></span>
+      ${picking ? `<button id="chosenOnly" aria-pressed="${onlyChosen}">Выбранные · ${chosen.size}</button>` :
+       `<button id="editTags">${icon('tag')}Мои теги</button>`}
+    </div>
+    <div id="songs" class="scroll" aria-label="Песни"></div>
+    ${picking ? `<div class="apply">
+      ${draft.sets.length > 1 ? `<label>Добавлять в<select aria-label="Сет для новых песен">${draft.sets.map((s,i) =>
+        `<option value="${i}" ${i===targetSet?'selected':''}>сет ${i+1}</option>`).join('')}</select></label>` : ''}
+      <button class="key brass" id="apply"></button></div>` : ''}`
+  if (picking) {
+    $('#goBack').onclick = () => show('editor')
+    $('#chosenOnly').onclick = e => {
+      const b = e.currentTarget
+      onlyChosen = !onlyChosen
+      b.setAttribute('aria-pressed', onlyChosen)
+      renderSongs()
+    }
+    if ($('.apply select')) $('.apply select').onchange = e => { targetSet = Number(e.target.value) }
+    $('#apply').onclick = applySelection
+  } else {
+    $('#editTags').onclick = () => manageTags()
+    $('#addTrack').onclick = () => trackForm()
+  }
+  $('#search').oninput = e => { query = e.target.value; renderSongs() }
+  $('#filter').onclick = filterSheet
+  renderSongs()
+}
+function renderSongs() {
+  const {songs} = db
+  const picking = page === 'picker'
+  const chosenOnly = picking && onlyChosen
+  const visible = songs.map((s,i)=>i).filter(i =>
+    songs[i].title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
+    (!chosenOnly || chosen.has(songs[i].id)) && [...filters].every(id => songs[i].tags.some(t => t.id === id)))
+  const share = songs.length ? Math.round(100 * visible.length / songs.length) : 0
+  $('#count').innerHTML = `${visible.length} из ${songsCount(songs.length)}${picking ? '' : `<b>${share}%</b>`}`
+  $('#songs').innerHTML = visible.map(id => {
+    const song = songs[id]
+    return `<button class="song" data-song="${id}" ${picking ? `aria-pressed="${chosen.has(song.id)}"` : ''}>
+      ${picking ? `<span class="check">${icon('check')}</span>` :
+       `<i class="mini" style="--label:${hex(song.tags[0]?.color ?? 0xad6d3c)}"></i>`}
+      <span class="name">${esc(song.title)}</span>${dots(song)}</button>`
+  }).join('') || (songs.length ? `<div class="empty"><h2>${chosenOnly && !chosen.size ? 'Нет выбранных песен' : 'Ничего не найдено'}</h2>
+      <button class="key" id="reset">Все песни</button></div>` : '<div class="empty">Добавьте первую песню в репертуар</div>')
+  $('#songs').scrollTop = 0
+  if ($('#reset')) $('#reset').onclick = () => { filters.clear(); query = ''; onlyChosen = false; catalog() }
+  function updateCount() {
+    $('#chosenOnly').textContent = `Выбранные · ${chosen.size}`
+    $('#apply').textContent = chosen.size ? `К сет-листу · ${chosen.size}` : 'Оставить пустым'
+  }
+  if (picking) updateCount()
+  $$('.song').forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.song)
+    if (!picking) return trackForm(i)
+    const {id} = songs[i]
+    if (chosen.has(id)) chosen.delete(id)
+    else chosen.add(id)
+    b.setAttribute('aria-pressed', chosen.has(id))
+    updateCount()
+    if (chosenOnly) {
+      const scroll = $('#songs').scrollTop
+      renderSongs()
+      $('#songs').scrollTop = scroll
+    }
+  })
+}
+function filterSheet() {
+  const selection = new Set(filters)
+  sheet('Фильтр по тегам', `<p class="hint">Показать песни со всеми отмеченными тегами.</p>
+    <div class="tags">${tagButtons(selection)}</div><button type="button" id="clear">Сбросить фильтр</button>`,
+    () => { filters = selection; dialog.close(); show(page) }, 'Показать песни')
+  connectTags(selection)
+  $('#clear').onclick = () => { selection.clear(); $$('.tag').forEach(b => b.setAttribute('aria-pressed','false')) }
+}
+function trackForm(index, titleDraft, selectedDraft) {
+  const original = db.songs[index]
+  const selected = selectedDraft || new Set(original?.tags.map(t => t.id))
+  sheet(original ? 'Изменить трек' : 'Новый трек', `
+    ${nameField('Название песни', titleDraft ?? original?.title)}
+    <p>Теги</p><div class="tags">${tagButtons(selected)}</div>
+    <button type="button" id="newTag">${icon('plus')}Новый тег</button>`, form => {
+    const title = form.get('title').trim()
+    if (!title) return invalid('Введите название.')
+    if (db.songs.some((s,i) => i !== index && s.title.toLowerCase() === title.toLowerCase())) {
+      return invalid('Такая песня уже есть в репертуаре.')
+    }
+    const tags = [...selected].map(id => db.tags.find(t => t.id === id))
+    const updated = { id:original?.id || newId(), title, tags }
+    commit(updateSongs(db,replace(db.songs,updated)), () => {
+      if (!original) { filters.clear(); query = '' }
+      dialog.close()
+      show('library', $('#songs').scrollTop)
+      $(`[data-song="${db.songs.indexOf(updated)}"]`)?.scrollIntoView({block:'nearest'})
+      notice('Трек сохранён')
+    })
+  })
+  if (original) {
+    const n = db.concerts.filter(c => c.date >= day() && c.sets.flat().some(s => s.id === original.id)).length
+    deletion('Удалить песню', original.title,
+      `Песня исчезнет из репертуара и предстоящих концертов с ней (${n}). Сыгранные программы останутся в архиве.`, () => {
+        commit(updateSongs(db,db.songs.filter(s => s !== original)), () => {
+          closeSheets()
+          depart($(`[data-song="${index}"]`), false)
+          show('library', $('#songs').scrollTop)
+        })
+      })
+  }
+  connectTags(selected)
+  $('#newTag').onclick = () => {
+    const title = $('[name=title]').value
+    tagForm(undefined, newId => {
+      if (newId != null) selected.add(newId)
+      trackForm(index, title, selected)
+    })
+  }
+}
+function invalid(text) {
+  const field = $('[name=title]')
+  field.setCustomValidity(text)
+  field.reportValidity()
+  field.oninput = () => field.setCustomValidity('')
+}
+function manageTags() {
+  sheet('Мои теги', `<p class="hint">Нажмите на тег, чтобы изменить или удалить его.</p>
+    <div class="tags">${tagButtons(new Set())}</div>
+    <button type="button" class="key brass" id="newTag">${icon('plus')}Новый тег</button>`)
+  const done = () => {
+    const scroll = $('#songs').scrollTop
+    catalog()
+    $('#songs').scrollTop = scroll
+    manageTags()
+  }
+  $$('.tag').forEach(b => b.onclick = () => tagForm(Number(b.dataset.tag), done))
+  $('#newTag').onclick = () => tagForm(undefined, done)
+}
+function tagForm(id, back) {
+  const original = db.tags[id]
+  const tag = original || { name:'', color:0xffb35733 | 0, emoji:'🎵' }
+  sheet(original ? 'Изменить тег' : 'Новый тег', `
+    ${nameField('Название тега', tag.name)}
+    <div class="split"><label>Эмодзи<input name="emoji" required pattern=".*\\S.*" maxlength="24" value="${esc(tag.emoji)}"></label>
+      <div class="sample"><span class="dot"></span></div></div>
+    <div class="dial" tabindex="0" role="slider" aria-label="Цвет тега" aria-valuemax="360"><i></i></div>
+    <p class="hint center">К краю — насыщеннее, к центру — мягче</p>
+    <div class="split"><input type="range" min="0" max="100" aria-label="Яркость">
+      <button type="button" class="key" id="mix">Смешать</button></div>`, form => {
+    const name = form.get('title').trim()
+    if (!name) return invalid('Введите название.')
+    if (db.tags.some((t,i) => i !== id && t.name.toLowerCase() === name.toLowerCase())) return invalid('Такой тег уже есть.')
+    const value = form.get('emoji').trim()
+    const first = Intl.Segmenter
+      ? new Intl.Segmenter('ru').segment(value)[Symbol.iterator]().next().value.segment
+      : Array.from(value)[0]
+    const result = { name, color:readColor(), emoji:first, id:original?.id || newId() }
+    commit(updateTags(db,replace(db.tags,result)), () => back(result.id))
+  }, 'Сохранить', back)
+  const readColor = colorWheel(tag.color, dialog)
+  if (original) {
+    const n = db.songs.filter(s => s.tags.some(t => t.id === tag.id)).length
+    deletion('Удалить тег', tag.name, `Песен с этим тегом: ${n}. Тег исчезнет из репертуара и будущих программ, песни и архив сохранятся.`, () => {
+      commit(updateTags(db,db.tags.filter(t => t !== tag)), () => {
+        $('#confirm').close()
+        filters.delete(tag.id)
+        back()
+      })
+    })
+  }
+}
+// Нумерация вычисляется заново после переноса. Порядок живёт только в sets.
+function editor() {
+  const c = current()
+  if (!c) {
+    stage.innerHTML = `<div class="empty"><h2>Выберите концерт или создайте новый</h2>
+      <button class="key brass" id="new">${icon('plus')}Новый концерт</button></div>`
+    $('#new').onclick = () => concertForm()
+    return
+  }
+  const past = c.date < day()
+  stage.innerHTML = `
+    <div class="bar concert">
+      <button class="touch" id="goBack" aria-label="К концертам">${icon('back')}</button>
+      <div><small>${dateLabel(c.date)}</small><h2>${esc(c.name)}</h2></div>
+      <button class="touch" id="rename" aria-label="Изменить концерт">${icon('edit')}</button>
+    </div>
+    <div class="controls">
+      ${past ? '' : `<button class="key" id="pick">${icon('plus')}Песни</button>`}
+      <button class="key brass" id="copy">${icon('copy')}Копировать</button>
+    </div>
+    <div id="program" class="scroll">
+      <p class="grip-hint">${past ? 'Сыгранный концерт · архив' : icon('grip')+'Удерживайте песню или тяните за точки'}</p>
+      <div id="sets"></div>
+      ${past ? '' : `<button class="key" id="addSet">${icon('plus')}Добавить сет</button>`}
+    </div>`
+  $('#goBack').onclick = goHome
+  $('#rename').onclick = () => concertForm(current())
+  if (!past) $('#pick').onclick = () => pick(current())
+  $('#copy').onclick = copyProgram
+  if (!past) $('#addSet').onclick = () => editSets([...current().sets, []], () => {
+    $('#program').scrollTop = $('#program').scrollHeight
+  })
+  renderSets()
+}
+function editSets(sets, done) {
+  const c = current()
+  if (c.date < day()) return show('editor')
+  commit(saveShow(db, {...c, sets}), () => {
+    renderSets()
+    done?.()
+  })
+}
+function renderSets() {
+  const { sets } = current()
+  const past = current().date < day()
+  $('#copy').disabled = !sets.some(s => s.length)
+  $('#sets').innerHTML = sets.map((set, i) => `
+    <section class="set" data-set="${i}" aria-label="Сет ${i+1}">
+      <div class="band">
+        <h3>Сет ${i+1}</h3><span>${songsCount(set.length)}</span>
+        ${!past && !set.length && sets.length > 1 ? `<button class="touch removeSet" aria-label="Удалить пустой сет ${i+1}">${icon('close')}</button>` : ''}
+        ${past ? '' : `<button class="touch pickSet" aria-label="Добавить песни в сет ${i+1}">${icon('plus')}</button>`}
+      </div>
+      ${set.map((song,j) => `<div class="track">
+        <${past ? 'div' : 'button'} class="trackName" ${past ? '' : `aria-label="${j+1}. ${esc(song.title)}. Переместить"`}>
+          <span class="num">${String(j+1).padStart(2,'0')}</span>
+          <span class="name">${esc(song.title)}</span>${dots(song)}
+        </${past ? 'div' : 'button'}>
+        ${past ? '' : `<button class="grip" aria-label="Перетащить: ${esc(song.title)}">${icon('grip')}</button>`}
+      </div>`).join('') || (past ? '<p class="dropEmpty">В этом сете нет песен</p>' :
+        `<button class="dropEmpty pickSet">Перетащите сюда или выберите песни</button>`)}
+    </section>`).join('')
+  if (past) return
+  $$('.set').forEach((el,i) => {
+    $$('.pickSet',el).forEach(b => b.onclick = () => pick(current(), i))
+    const remove = $('.removeSet',el)
+    if (remove) remove.onclick = () => editSets(sets.filter((_, n) => n !== i))
+    $$('.track',el).forEach((row,j) => {
+      $$('button',row).forEach(b => {
+        b.onclick = () => moveMenu(i,j)
+        b.onpointerdown = e => startDrag(e, row, i, j)
+        b.oncontextmenu = e => e.preventDefault()
+      })
+    })
+  })
+}
+function move(from, index, to, at) {
+  const {sets} = moveSong(current(), from, index, to, at)
+  editSets(sets, () => {
+    if (to == null) return
+    const row = $$(`[data-set="${to}"] .track`)[at]
+    $('.grip',row).focus({preventScroll:true})
+    row.scrollIntoView({block:'nearest'})
+    row.classList.add('placed')
+  })
+}
+function moveMenu(i,j) {
+  const { sets } = current()
+  sheet(sets[i][j].title, `<p class="hint">Сет ${i+1} · песня ${j+1}</p>
+    <div class="actions">
+      <button type="button" class="key" id="upOne" ${j===0?'disabled':''}>${icon('up')}Выше</button>
+      <button type="button" class="key" id="downOne" ${j+1===sets[i].length?'disabled':''}>${icon('down')}Ниже</button>
+    </div>
+    ${sets.length>1 ? `<label>Переместить в другой сет<select id="destination">
+      ${sets.map((set,n) => n===i ? '' : `<option value="${n}">Сет ${n+1} · ${songsCount(set.length)}</option>`).join('')}
+    </select></label>
+    <button type="button" id="transfer" class="key brass">Переместить ${icon('arrow')}</button>` : ''}
+    <button type="button" id="remove">${icon('minus')}Убрать из концерта</button>`)
+  function send(to, at) {
+    dialog.close()
+    move(i, j, to, at)
+  }
+  $('#upOne').onclick = () => send(i, j-1)
+  $('#downOne').onclick = () => send(i, j+1)
+  if ($('#transfer')) $('#transfer').onclick = () => {
+    const to = Number($('#destination').value)
+    send(to, sets[to].length)
+  }
+  $('#remove').onclick = () => send(null)
+}
+function copyProgram() {
+  sheet('Копирование', `<label class="toggle"><input type="checkbox" id="withEmoji">С эмодзи</label>
+    <textarea aria-label="Текст сет-листа" rows="11" readonly></textarea>`, async () => {
+    try {
+      await platform.copyText($('textarea',dialog).value)
+      dialog.close()
+      notice('Сет-лист скопирован')
+    } catch {
+      feedback(dialog, 'Автокопирование недоступно. Скопируйте выделенный текст.')
+      $('textarea',dialog).select()
+    }
+  }, 'Копировать')
+  const toggle = $('#withEmoji')
+  toggle.onchange = () => { $('textarea',dialog).value = programText(current(), toggle.checked) }
+  toggle.onchange()
+}
+
+// Pointer capture сохраняет жест за ручкой даже после выхода пальца за строку.
+// До отпускания меняются только тень и линия вставки, а не порядок песен.
+let dragging = false, cancelDrag
+function startDrag(event, row, from, index) {
+  if (!event.isPrimary || event.button !== 0 || dragging || saving) return
+  const handle = event.currentTarget
+  const {pointerId, clientX:x, clientY:y} = event
+  const scroll = $('#program')
+  const bounds = row.getBoundingClientRect()
+  const line = document.createElement('div')
+  line.className = 'insert'
+  let ghost, frame, timer, pointer = y, target, previousTime
+  handle.setPointerCapture(pointerId)
+  function locate(elapsed = 0) {
+    const box = scroll.getBoundingClientRect()
+    const edge = Math.min(54, box.height / 4)
+    const speed = Math.max(0, pointer - box.bottom + edge) - Math.max(0, box.top + edge - pointer)
+    // Keep auto-scroll speed independent of the phone's refresh rate.
+    if (speed) scroll.scrollTop += Math.sign(speed) * Math.min(840, 60 + Math.abs(speed) * 11.4) * elapsed / 1000
+    ghost.style.top = `${Math.max(box.top, Math.min(box.bottom - bounds.height, bounds.top + pointer - y))}px`
+    const inside = Math.max(box.top+2, Math.min(box.bottom-2, pointer))
+    const groups = $$('.set', scroll)
+    const section = groups.find(group => group.getBoundingClientRect().bottom + 8 >= inside) || groups.at(-1)
+    const to = Number(section.dataset.set)
+    const rows = $$('.track',section).filter(track => track !== row)
+    const next = rows.find(track => {
+      const rect = track.getBoundingClientRect()
+      return inside < rect.top + rect.height / 2
+    })
+    const at = next ? rows.indexOf(next) : rows.length
+    if (target && (target.to !== to || target.at !== at)) {
+      platform.pulse(target.to !== to ? 'set' : 'slot')
+    }
+    target = { to, at }
+    const top = next ? next.getBoundingClientRect().top :
+      (rows.at(-1) || $('.band',section)).getBoundingClientRect().bottom
+    line.style.top = `${Math.round(top-2)}px`
+    line.hidden = top < box.top || top > box.bottom
+    if (section !== $('.receiving')) {
+      $('.receiving')?.classList.remove('receiving')
+      section.classList.add('receiving')
+    }
+  }
+  function draw(time) {
+    locate(previousTime ? Math.min(time - previousTime, 80) : 0)
+    previousTime = time
+    frame = requestAnimationFrame(draw)
+  }
+  function lift() {
+    if (ghost || !row.isConnected) return
+    dragging = true
+    cancelDrag = cancel
+    platform.pulse('pickup')
+    ghost = row.cloneNode(true)
+    ghost.classList.add('floating')
+    ghost.setAttribute('aria-hidden','true')
+    for (const el of [line,ghost]) {
+      el.style.width = `${bounds.width}px`
+      el.style.left = `${bounds.left}px`
+    }
+    document.body.append(ghost,line)
+    row.classList.add('origin')
+    draw(performance.now())
+  }
+  // Allow normal list scrolling until a long press picks the song up.
+  function blockScroll(e) { if (ghost && e.cancelable) e.preventDefault() }
+  handle.addEventListener('touchmove',blockScroll,{passive:false})
+  handle.onpointermove = e => {
+    if (e.pointerId !== pointerId) return
+    pointer = e.clientY
+    if (ghost || Math.hypot(e.clientX-x, pointer-y) < 6) return
+    if (handle.classList.contains('grip')) lift()
+    else clearTimeout(timer)
+  }
+  function end(commit) {
+    clearTimeout(timer)
+    handle.removeEventListener('touchmove',blockScroll)
+    if (ghost && commit) locate()
+    cancelAnimationFrame(frame)
+    handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null
+    window.removeEventListener('blur', cancel)
+    window.removeEventListener('keydown', escape)
+    if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
+    if (!ghost) return
+    dragging = false
+    cancelDrag = null
+    platform.pulse('drop')
+    ghost.remove()
+    line.remove()
+    row.classList.remove('origin')
+    $('.receiving')?.classList.remove('receiving')
+    // Подавляем click, следующий за pointerup, но оставляем короткое нажатие.
+    handle.onclick = null
+    if (commit && (target.to !== from || target.at !== index)) move(from,index,target.to,target.at)
+    setTimeout(() => { handle.onclick = () => moveMenu(from,index) }, 100)
+  }
+  const cancel = () => end(false)
+  const escape = e => { if (e.key === 'Escape') cancel() }
+  handle.onpointerup = e => { pointer = e.clientY; end(true) }
+  handle.onpointercancel = handle.onlostpointercapture = cancel
+  timer = setTimeout(lift, 420)
+  window.addEventListener('blur', cancel)
+  window.addEventListener('keydown', escape)
+}
+function tape(data) {
+  return `<div class="cassette"><section>
+    <h3>Мастер-копия</h3>
+    <p>Концерты <b>${data.concerts.length}</b></p>
+    <p>Песни <b>${data.songs.length}</b></p>
+    <p>Теги <b>${data.tags.length}</b></p>
+    </section><div class="reels"><i></i><span>DO YOU JAZZ? &nbsp;●&nbsp; ${version}</span><i></i></div></div>`
+}
+let offline = 'Подготовка к работе без сети…'
+function updateStatus(text) {
+  offline = text
+  if ($('#offline')) $('#offline').textContent = text
+}
+async function cacheApp() {
+  if (platform.native) return
+  const delayed = setTimeout(() => updateStatus('Для первой загрузки нужен интернет. Закройте приложение и откройте снова при подключении.'), 30000)
+  try {
+    if (!await platform.prepareOffline()) throw new Error()
+    updateStatus('Готово к работе без сети')
+  } catch {
+    updateStatus('Не удалось проверить офлайн-версию. Откройте приложение при подключении к интернету.')
+  } finally {
+    clearTimeout(delayed)
+  }
+}
+function backstage() {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches
+  sheet('За кулисами', `${tape(db)}
+    <p>Репертуар, теги, концерты с обложками и архив. Один файл JSON.</p>
+    <div class="actions">
+      <button class="key brass" type="button" id="export">${icon('export')}Экспорт</button>
+      <button class="key" type="button" id="import">${icon('import')}Импорт</button>
+    </div>
+    ${!platform.native && navigator.canShare ? '<button type="button" id="share">Поделиться копией</button>' : ''}
+    ${platform.native ? '' : `<section class="offline-note">
+      <p id="offline" role="status">${esc(offline)}</p>
+      <p class="hint">Изменения хранятся только здесь. Для переноса на другой телефон сохраните мастер-копию.</p>
+      ${!standalone ? '<p class="hint">На iPhone: в Safari нажмите «Поделиться» → «На экран Домой». Для работы запустите приложение с иконки, пока есть интернет.</p>' : ''}
+      <p class="hint update">Обновление готово. Закройте все окна приложения и откройте его заново.</p>
+    </section>`}`)
+  const write = async share => {
+    try {
+      const result = await platform.exportTape(db, share)
+      if (result) feedback(dialog, 'Мастер-копия сохранена.')
+    } catch (e) {
+      if (e.name !== 'AbortError') feedback(dialog, 'Не удалось сохранить копию. Попробуйте другую папку.')
+    }
+  }
+  $('#export').onclick = () => write(false)
+  if ($('#share')) $('#share').onclick = () => write(true)
+  $('#import').onclick = async e => {
+    const button = e.currentTarget
+    try {
+      const imported = await platform.importTape()
+      if (!imported || !button.isConnected || !dialog.open) return
+      sheet('Данные из файла', `${tape(imported)}
+        <p>Импорт заменит все песни, теги, концерты и архив на этом устройстве. Вернуть прежние данные можно только из другой копии.</p>`,
+        () => commit(imported, () => {
+          closeSheets()
+          filters.clear()
+          query = ''
+          archive = false
+          show('home')
+          notice('Мастер-копия восстановлена')
+        }), 'Заменить всё', backstage)
+    } catch {
+      feedback(dialog, 'Не удалось прочитать мастер-копию Do You Jazz? Проверьте файл. Библиотека сохранилась.')
+    }
+  }
+}
+window.jazzBack = () => {
+  if (saving) return true
+  if (cancelDrag) { cancelDrag(); return true }
+  const open = $('#art[open], #confirm[open]') || $('#modal[open]')
+  if (open) { $('.dismiss',open).click(); return true }
+  if (page === 'picker') show('editor')
+  else if (page !== 'home') goHome()
+  else return false
+  return true
+}
+document.addEventListener('click', e => {
+  if (saving || dragging) { e.preventDefault(); e.stopPropagation() }
+}, true)
+
+async function start() {
+  cacheApp()
+  try {
+    db = await platform.load()
+  } catch {
+    stage.innerHTML = `<div class="empty"><h2>Не удалось открыть библиотеку</h2>
+      <p>Проверьте доступ к хранилищу устройства. Данные не заменены.</p>
+      <button class="key brass">Повторить</button></div>`
+    $('button',stage).onclick = () => location.reload()
+    return
+  }
+  $$('nav [data-page]').forEach(b => b.onclick = () => {
+    if (b.dataset.page === 'home' && page === 'editor') goHome()
+    else show(b.dataset.page)
+  })
+  $('#backstage').onclick = backstage
+  show('home')
+}
+start()

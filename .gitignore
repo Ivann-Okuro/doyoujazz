@@ -1,0 +1,19 @@
+# Standalone distribution: never commit local data, exports or tools.
+*
+!/.gitignore
+!/.nojekyll
+!/index.html
+!/studio.css
+!/manifest.webmanifest
+!/credits.txt
+!/sw.js
+!/studio.js
+!/library.js
+!/effects.js
+!/catalog.js
+!/platform.js
+!/assets/
+!/assets/*.webp
+!/assets/*.woff2
+!/assets/icon-*.png
+!/assets/OFL-*.txt

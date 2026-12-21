@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'">
+  <meta name="theme-color" content="#2a1710">
+  <meta name="application-name" content="DoYouJazz">
+  <meta name="version" content="0.0.4">
+  <meta name="apple-mobile-web-app-title" content="DoYouJazz">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="description" content="Концерты, репертуар и сет-листы Do You Jazz? на вашем устройстве. Работает без интернета.">
+  <title>Do You Jazz? — Концерты</title>
+  <link rel="icon" type="image/png" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="studio.css">
+  <script type="module" src="studio.js"></script>
+</head>
+<body>
+  <div class="desk" aria-hidden="true">
+    <div class="disc"></div><div class="score"></div>
+  </div>
+  <div class="console">
+    <header class="walnut">
+      <button id="backstage" aria-label="Do You Jazz? За кулисами" title="За кулисами · Мастер-копия">
+        <img src="assets/nameplate.webp" alt="Do You Jazz?" draggable="false">
+      </button>
+    </header>
+    <main id="stage" tabindex="-1"><div class="empty" role="status">Открываем библиотеку…</div></main>
+    <nav class="walnut" aria-label="Разделы">
+      <div class="keys">
+        <button data-page="home" aria-current="page"><svg><use href="#i-ticket"/></svg>Концерты</button>
+        <button data-page="library"><svg><use href="#i-record"/></svg>Репертуар</button>
+        <button data-page="editor"><svg><use href="#i-notes"/></svg>Сет-лист</button>
+      </div>
+    </nav>
+    <div id="notice" role="status"></div>
+  </div>
+  <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title"></dialog>
+  <dialog id="art" aria-labelledby="art-title"></dialog>
+  <svg width="0" height="0" class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol viewBox="0 0 24 24" id="i-ticket"><path d="M2 5h20v5a2 2 0 0 0 0 4v5H2v-5a2 2 0 0 0 0-4zM15 5v2m0 4v2m0 4v2"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-record"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3.5"/><path d="M5.5 11Q6 7 10 5.6M18.5 13Q18 17 14 18.4"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-notes"><path d="M3 6h9m-9 6h7m-7 6h5m9-.5V4l5 2v3l-5-2"/><ellipse cx="14" cy="18" rx="3" ry="2.5" transform="rotate(-20 14 18)"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-plus"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-minus"><path d="M4 12h16"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-close"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-edit"><path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1zm10-10 5 5M4 15l5 5"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-arrow"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-back"><path d="M21 12H3m7-7-7 7 7 7"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-up"><path d="M12 21V3m-7 7 7-7 7 7"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-down"><path d="M12 3v18m-7-7 7 7 7-7"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-search"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-check"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-copy"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16q-1 0-1-1V5a2 2 0 0 1 2-2h10q1 0 1 1"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-filter"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-grip" fill="currentColor" stroke="none">
+      <circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/>
+    </symbol>
+    <symbol viewBox="0 0 24 24" id="i-archive"><path d="M2 4h20v5H2zm2 5v11h16V9m-11 4h6"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-tag"><path d="M3 3h9l10 10-9 9L3 12Z"/><circle cx="8" cy="8" r="1.4"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-trash"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-5 4v7m-4 0v-7"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-import"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-export"><path d="M12 15V3M7 8l5-5 5 5M4 15v5h16v-5"/></symbol>
+  </svg>
+</body>
+</html>
