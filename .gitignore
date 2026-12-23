@@ -12,7 +12,11 @@
 !/effects.js
 !/catalog.js
 !/platform.js
+!/lab.js
 !/assets/
+!/assets/soundcheck.mp3
+!/assets/soundcheck-bossa.mp3
+!/assets/soundcheck-waltz.mp3
 !/assets/*.webp
 !/assets/*.woff2
 !/assets/icon-*.png

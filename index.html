@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'">
+  <meta name="color-scheme" content="only light">
   <meta name="theme-color" content="#2a1710">
   <meta name="application-name" content="DoYouJazz">
-  <meta name="version" content="0.0.4">
+  <meta name="version" content="0.0.5">
   <meta name="apple-mobile-web-app-title" content="DoYouJazz">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="mobile-web-app-capable" content="yes">
@@ -15,13 +16,15 @@
   <title>Do You Jazz? — Концерты</title>
   <link rel="icon" type="image/png" href="assets/icon-192.png">
   <link rel="apple-touch-icon" href="assets/icon-180.png">
-  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="studio.css">
+  <script type="module" src="studio.js" fetchpriority="high"></script>
   <link rel="modulepreload" href="library.js">
   <link rel="modulepreload" href="catalog.js">
   <link rel="modulepreload" href="platform.js">
   <link rel="modulepreload" href="effects.js">
-  <link rel="stylesheet" href="studio.css">
-  <script type="module" src="studio.js" fetchpriority="high"></script>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" as="font" href="assets/playfairdisplay0.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="assets/paper.webp">
 </head>
 <body>
   <div class="desk" aria-hidden="true">
@@ -29,7 +32,7 @@
   </div>
   <div class="console">
     <header class="walnut">
-      <button id="backstage" aria-label="Do You Jazz? За кулисами" title="За кулисами · Мастер-копия">
+      <button id="backstage" disabled aria-label="Do You Jazz? За кулисами" title="За кулисами · Мастер-копия">
         <img src="assets/nameplate.webp" alt="Do You Jazz?" draggable="false">
       </button>
     </header>

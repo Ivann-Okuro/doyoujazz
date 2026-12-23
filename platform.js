@@ -14,7 +14,7 @@ if (native && window.JazzNative) {
     else request.resolve(value)
   }
 }
-function android(action, data) {
+export function android(action, data) {
   return new Promise((resolve, reject) => {
     if (!window.JazzNative) throw new Error('Нет доступа к библиотеке Android')
     const id = ++requestId
@@ -29,6 +29,7 @@ export function pulse(data) {
 
 // One transaction per edit. A stale second tab cannot overwrite the newer library.
 let database, revision
+export let upgraded = false
 function openDatabase() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(`DoYouJazz:${new URL('.', location.href).pathname}`, 1)
@@ -40,7 +41,7 @@ function openDatabase() {
     }
   })
 }
-function transaction(next) {
+function transaction(next, version) {
   return new Promise((resolve, reject) => {
     const tx = database.transaction('library', 'readwrite')
     const store = tx.objectStore('library')
@@ -48,6 +49,14 @@ function transaction(next) {
     let record, conflict = false
     read.onsuccess = () => {
       record = read.result
+      if (!next) {
+        const seen = store.get('seenVersion')
+        seen.onsuccess = () => {
+          // 0.0.4 has a library but no marker. Keep metadata outside the tape.
+          upgraded = !!read.result && seen.result !== version
+          if (seen.result !== version) store.put(version,'seenVersion')
+        }
+      }
       if (next && record?.revision !== revision) {
         conflict = true
         tx.abort()
@@ -63,10 +72,14 @@ function transaction(next) {
     tx.onabort = () => reject(conflict ? new Error('Библиотека изменилась в другой вкладке. Откройте её заново.') : tx.error)
   })
 }
-export async function load() {
-  if (native) return android('load')
+export async function load(version) {
+  if (native) {
+    const result = await android('load')
+    upgraded = result.upgraded
+    return result.library
+  }
   database = await openDatabase()
-  const library = await transaction()
+  const library = await transaction(null, version)
   if (library?.version !== 1) throw new Error('Неизвестная версия библиотеки')
   return library
 }
@@ -158,18 +171,41 @@ function activated(worker) {
     check()
   })
 }
-export async function prepareOffline() {
+let registration, changed = false, checking = false
+export function applyUpdate() {
+  if (changed) location.reload()
+  else registration?.waiting?.postMessage('apply-update')
+}
+export async function checkUpdate() {
+  if (!registration || checking || registration.installing || !navigator.onLine) return
+  checking = true
+  try { await registration.update() } catch { /* The active cache remains usable offline. */ }
+  finally { checking = false }
+}
+export async function prepareOffline(ready) {
   if (native) return true
   if (!('serviceWorker' in navigator)) return false
   navigator.storage?.persist?.().catch(() => {})
-  const reg = await navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'})
-  reg.addEventListener('updatefound', () => {
+  const sw = navigator.serviceWorker
+  let controller = sw.controller
+  sw.addEventListener('controllerchange', () => {
+    if (controller && sw.controller !== controller) {
+      changed = true
+      ready()
+    }
+    controller = sw.controller
+  })
+  const reg = registration = await sw.register('./sw.js', {updateViaCache:'none'})
+  function watch() {
     const worker = reg.installing
     worker?.addEventListener('statechange', () => {
-      if (worker.state === 'installed' && reg.active) document.body.dataset.update = 'ready'
+      if (worker.state === 'installed' && reg.active) ready()
     })
-  })
-  if (reg.waiting) document.body.dataset.update = 'ready'
+  }
+  reg.addEventListener('updatefound', watch)
+  watch()
+  if (reg.waiting && reg.active) ready()
+  else if (controller) checkUpdate()
   // Safari may still be activating. If install fails, ready would never resolve.
   const active = await activated(reg.active || reg.waiting || reg.installing)
   return new Promise(resolve => {

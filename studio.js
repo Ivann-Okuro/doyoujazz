@@ -17,11 +17,9 @@ const version = $('meta[name=version]').content
 const plural = (n, forms) => `${n} ${forms[n % 100 > 10 && n % 100 < 20 ? 2 : n % 10 === 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 ? 1 : 2]}`
 const songsCount = n => plural(n, ['песня', 'песни', 'песен'])
 const setsCount = n => plural(n, ['сет', 'сета', 'сетов'])
-function dateLabel(date) {
-  return new Date(`${date}T12:00:00`).toLocaleDateString('ru', {
-    day: 'numeric', month: 'long', year: 'numeric'
-  }).replace(/\s*г\.$/, '')
-}
+const dates = new Intl.DateTimeFormat('ru', {day:'numeric', month:'long', year:'numeric'})
+const dateLabel = date => dates.format(new Date(`${date}T12:00:00`)).replace(/\s*г\.$/, '')
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 let db, saving = false
 const current = () => currentShow(db)
 let noticeTimer
@@ -65,7 +63,8 @@ let query = '', filters = new Set(), onlyChosen = false
 const titles = { home: 'Концерты', library: 'Репертуар', editor: 'Сет-лист', picker: 'Выбор песен' }
 
 function show(next, scroll = 0) {
-  if (next !== page) {
+  const changed = next !== page
+  if (changed) {
     filters.clear()
     query = ''
     onlyChosen = false
@@ -83,10 +82,28 @@ function show(next, scroll = 0) {
   const list = $('.scroll', stage)
   if (list) list.scrollTop = scroll
   stage.focus({ preventScroll: true })
+  if (changed && !reducedMotion.matches) {
+    stage.animate([{opacity:.65,transform:`translateX(${page==='home'?-8:8}px)`},{opacity:1,transform:'none'}],
+      {duration:170,easing:'ease-out'})
+  }
+  if (page === 'home') tryUpdate()
+}
+// Scroll the list, never the viewport or the console behind it.
+function revealTicket(index) {
+  const ticket = $(`[data-edit="${index}"]`)?.closest('.ticket')
+  if (!ticket) return
+  const cards = $('#cards')
+  const top = ticket.offsetTop
+  const end = top + ticket.offsetHeight + 12
+  if (top < cards.scrollTop || end > cards.scrollTop + cards.clientHeight) {
+    cards.scrollTop = Math.max(0,top-15)
+  }
 }
 function goHome() {
-  if (page === 'editor') archive = current()?.date < day()
+  const concert = page === 'editor' && current()
+  if (concert) archive = concert.date < day()
   show('home')
+  if (concert) revealTicket(db.concerts.indexOf(concert))
 }
 function artSource(art, photo) {
   if (photo) return `data:image/jpeg;base64,${photo}`
@@ -103,6 +120,7 @@ function home() {
     </div>
     <section class="scroll" id="cards" aria-label="${archive ? 'Архив' : 'Предстоящие концерты'}"></section>`
   $('#new').onclick = () => concertForm()
+  $('#cards').onscroll = () => { if ($('#cards')?.scrollTop === 0) tryUpdate() }
   $$('.selector button').forEach((b,i) => b.onclick = () => {
     archive = !!i
     renderTickets()
@@ -118,16 +136,19 @@ function renderTickets() {
     .sort((a,b) => (archive ? -1 : 1) * concerts[a].date.localeCompare(concerts[b].date) || b - a)
   $$('.selector button').forEach((b,i) => b.setAttribute('aria-pressed', !!i === archive))
   $('#cards').setAttribute('aria-label', archive ? 'Архив' : 'Предстоящие концерты')
-  $('#cards').innerHTML = ids.map(i => {
+  $('#cards').innerHTML = ids.map((i,position) => {
     const c = concerts[i], name = esc(c.name)
     return `<article class="ticket ${c.mic ? 'mic' : ''}" aria-label="${name}">
       <div class="stock">
         <button class="face" data-open="${i}" aria-label="${name}, ${dateLabel(c.date)}. Открыть сет-лист">
-          <img class="${c.photo ? 'snapshot' : ''}" alt="" src="${artSource(c.art,c.photo)}" draggable="false">
+          <img class="${c.photo ? 'snapshot' : ''}" alt="" src="${artSource(c.art,c.photo)}" draggable="false"
+            decoding="async" loading="${position < 3 ? 'eager' : 'lazy'}">
+          <span class="caption">
           <span class="date">${dateLabel(c.date)}</span>
           <span class="event">${name}</span>
           <span class="stats">${icon('notes')}${setsCount(c.sets.length)}<span>·</span>${songsCount(c.sets.flat().length)}</span>
           <span class="kind">#${kinds[c.kind]} ${c.example ? '<small>Пример</small>' : ''}</span>
+          </span>
         </button>
         <div class="stub">
           <button data-edit="${i}" aria-label="Изменить концерт: ${name}">${icon('edit')}Изменить</button>
@@ -164,9 +185,19 @@ function sheet(title, html, submit, apply = 'Сохранить', cancel, dialog
       <button type="submit" class="key brass">${apply}</button></div>` : ''}
   </form>`
   const close = () => {
-    if (saving) return
-    dialog.close()
-    if (cancel) cancel()
+    if (saving || dialog.classList.contains('closing')) return
+    const form = $('form', dialog)
+    function finish() {
+      dialog.classList.remove('closing')
+      if (!form.isConnected || !dialog.open) return
+      dialog.close()
+      cancel?.()
+      tryUpdate()
+    }
+    if (reducedMotion.matches || cancel) return finish()
+    dialog.classList.add('closing')
+    dialog.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(9px) scale(.978)'}],
+      {duration:110,easing:'ease-in'}).finished.then(finish,finish)
   }
   $('.dismiss',dialog).onclick = close
   if (submit) {
@@ -223,8 +254,8 @@ function concertForm(c) {
       archive = date < day()
       if (!c) return pick(updated)
       show(page)
-      $(`[data-edit="${db.concerts.indexOf(updated)}"]`)?.scrollIntoView({block:'nearest'})
-      notice('Концерт сохранён')
+      revealTicket(db.concerts.indexOf(updated))
+      if (page !== 'home') notice('Концерт сохранён')
     })
   }, c ? 'Сохранить' : `Выбрать песни ${icon('arrow')}`)
   $$('[data-kind]').forEach(b => b.onclick = () => {
@@ -370,11 +401,12 @@ function renderSongs() {
   const {songs} = db
   const picking = page === 'picker'
   const chosenOnly = picking && onlyChosen
+  const term = query.trim().toLocaleLowerCase(), selected = [...filters]
   const visible = songs.map((s,i)=>i).filter(i =>
-    songs[i].title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) &&
-    (!chosenOnly || chosen.has(songs[i].id)) && [...filters].every(id => songs[i].tags.some(t => t.id === id)))
+    (!term || songs[i].title.toLocaleLowerCase().includes(term)) &&
+    (!chosenOnly || chosen.has(songs[i].id)) && selected.every(id => songs[i].tags.some(t => t.id === id)))
   const share = songs.length ? Math.round(100 * visible.length / songs.length) : 0
-  $('#count').innerHTML = `${visible.length} из ${songsCount(songs.length)}${picking ? '' : `<b>${share}%</b>`}`
+  $('#count').innerHTML = `<span>${visible.length} из ${songsCount(songs.length)}</span>${picking ? '' : `<b>${share}%</b>`}`
   $('#songs').innerHTML = visible.map(id => {
     const song = songs[id]
     return `<button class="song" data-song="${id}" ${picking ? `aria-pressed="${chosen.has(song.id)}"` : ''}>
@@ -390,7 +422,9 @@ function renderSongs() {
     $('#apply').textContent = chosen.size ? `К сет-листу · ${chosen.size}` : 'Оставить пустым'
   }
   if (picking) updateCount()
-  $$('.song').forEach(b => b.onclick = () => {
+  $('#songs').onclick = event => {
+    const b = event.target.closest('.song')
+    if (!b) return
     const i = Number(b.dataset.song)
     if (!picking) return trackForm(i)
     const {id} = songs[i]
@@ -403,7 +437,7 @@ function renderSongs() {
       renderSongs()
       $('#songs').scrollTop = scroll
     }
-  })
+  }
 }
 function filterSheet() {
   const selection = new Set(filters)
@@ -537,7 +571,7 @@ function editor() {
   if (!past) $('#pick').onclick = () => pick(current())
   $('#copy').onclick = copyProgram
   if (!past) $('#addSet').onclick = () => editSets([...current().sets, []], () => {
-    $('#program').scrollTop = $('#program').scrollHeight
+    $('#program').scrollTo({top:$('#program').scrollHeight,behavior:reducedMotion.matches?'auto':'smooth'})
   })
   // WebView decides whether scrolling can be cancelled at touchstart.
   // Register before the first touch; ordinary swipes keep their native scroll.
@@ -748,6 +782,28 @@ function tape(data) {
     </section><div class="reels"><i></i><span>DO YOU JAZZ? &nbsp;●&nbsp; ${version}</span><i></i></div></div>`
 }
 let offline = 'Подготовка к работе без сети…'
+let lab, updateTimer
+function tryUpdate() {
+  if (document.body.dataset.update !== 'ready') return
+  clearTimeout(updateTimer)
+  updateTimer = setTimeout(() => {
+    if (!db || document.hidden || saving || dragging || page !== 'home' ||
+        $('dialog[open]') || lab?.busy() || $('#cards')?.scrollTop > 0) return
+    platform.applyUpdate()
+  }, 400)
+}
+function updateReady() {
+  document.body.dataset.update = 'ready'
+  tryUpdate()
+}
+function resume() {
+  if (document.hidden || platform.native) return
+  platform.checkUpdate()
+  tryUpdate()
+}
+document.addEventListener('visibilitychange',resume)
+window.addEventListener('pageshow', e => { if (e.persisted) resume() })
+window.addEventListener('online',resume)
 function updateStatus(text) {
   offline = text
   if ($('#offline')) $('#offline').textContent = text
@@ -761,7 +817,7 @@ async function cacheApp() {
   }
   try {
     navigator.serviceWorker?.addEventListener('message', progress)
-    if (!await platform.prepareOffline()) throw new Error()
+    if (!await platform.prepareOffline(updateReady)) throw new Error()
     updateStatus('Готово к работе без сети')
     if (firstVisit && !dialog.open && !$('#notice').textContent) notice(offline)
   } catch {
@@ -769,6 +825,18 @@ async function cacheApp() {
   } finally {
     navigator.serviceWorker?.removeEventListener('message', progress)
   }
+}
+function releaseNotes(back) {
+  sheet('Что нового', `<section class="bulletin">
+    <p class="edition">DO YOU JAZZ? &nbsp; · &nbsp; ${version}</p>
+    <h3>${back ? 'Новое в этой версии' : 'Приложение обновилось'}</h3>
+    <p><b>Билеты.</b> После правки концерта виден весь билет. Фотографии и рисунки сохранили свои цвета.</p>
+    <p><b>За пультом.</b> Клавиши пружинят, катушки крутятся, а меню открываются плавнее.</p>
+    ${platform.native ? '' : '<p><b>Обновления.</b> При возвращении приложение само проверяет, что нового. Заново добавлять иконку не нужно.</p>'}
+    </section>
+    <button class="key brass" type="button" id="gotIt">${back ? 'За кулисы' : 'К концертам'}</button>`,
+    null,null,back)
+  $('#gotIt').onclick = () => $('.dismiss',dialog).click()
 }
 function backstage() {
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches
@@ -783,8 +851,22 @@ function backstage() {
       <p id="offline" role="status">${esc(offline)}</p>
       <p class="hint">Изменения хранятся только здесь. Для переноса на другой телефон сохраните мастер-копию.</p>
       ${!standalone ? '<p class="hint">На iPhone: в Safari нажмите «Поделиться» → «На экран Домой». Для работы запустите приложение с иконки, пока есть интернет.</p>' : ''}
-      <p class="hint update">Обновление готово. Закройте все окна приложения и откройте его заново.</p>
-    </section>`}`)
+      <p class="hint update">Обновление готово. Вернитесь к началу списка концертов или закройте все окна приложения и откройте его снова.</p>
+    </section>`}
+    <div class="actions">
+      <button type="button" class="key" id="notes">Что нового</button>
+      <button type="button" class="key" id="lab">Временные тесты</button>
+    </div>`)
+  $('#notes').onclick = () => releaseNotes(backstage)
+  $('#lab').onclick = async e => {
+    const button = e.currentTarget
+    try {
+      lab = await import('./lab.js')
+      if (dialog.open && button.isConnected) lab.openLab(sheet,backstage)
+    } catch {
+      if (button.isConnected) feedback(dialog,'Тесты пока недоступны. Проверьте загрузку приложения.')
+    }
+  }
   const write = async share => {
     try {
       const result = await platform.exportTape(db, share)
@@ -826,13 +908,13 @@ window.jazzBack = () => {
   return true
 }
 document.addEventListener('click', e => {
-  if (saving || dragging) { e.preventDefault(); e.stopPropagation() }
+  if (saving || dragging || $('dialog.closing')) { e.preventDefault(); e.stopPropagation() }
 }, true)
 
 async function start() {
   cacheApp()
   try {
-    db = await platform.load()
+    db = await platform.load(version)
   } catch {
     stage.innerHTML = `<div class="empty"><h2>Не удалось открыть библиотеку</h2>
       <p>Проверьте доступ к хранилищу устройства. Данные не заменены.</p>
@@ -845,6 +927,8 @@ async function start() {
     else show(b.dataset.page)
   })
   $('#backstage').onclick = backstage
+  $('#backstage').disabled = false
   show('home')
+  if (platform.upgraded) releaseNotes()
 }
 start()
