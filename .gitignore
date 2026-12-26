@@ -10,7 +10,12 @@
 !/studio.js
 !/library.js
 !/effects.js
-!/catalog.js
+!/club.js
+!/club.css
+!/club-image.js
+!/membership.js
+!/session.js
+!/upright.js
 !/platform.js
 !/lab.js
 !/assets/
@@ -21,3 +26,4 @@
 !/assets/*.woff2
 !/assets/icon-*.png
 !/assets/OFL-*.txt
+!/assets/upright-*.wav

@@ -1,6 +1,6 @@
 // These are filled from the final site by assemblePwa, including locally hosted fonts and artwork.
 const prefix = `do-you-jazz:${self.registration.scope}:`
-const cacheName = prefix + '69609800362806339617'
+const cacheName = prefix + '3732884599d940b08c64'
 const files = {
   'assets/OFL-lobster.txt': '73e006e6fc23df5f07e0976d78d49c94aece9ce90cdb2522279a6d79eaa7bbd3',
   'assets/OFL-manrope.txt': 'd6a309fcfb963d329a93baf9df66fa5f3c23a4be2b5f67edf24d6cafecde12ac',
@@ -38,17 +38,25 @@ const files = {
   'assets/soundcheck-bossa.mp3': '7a8d54b25a7efcc5e222cb17c6e37f05674f0ed27ef89479c44fa9c68c9893e7',
   'assets/soundcheck-waltz.mp3': '651d7db7a7a437af0f0088e9d117bd62fe2da48618cc5ae026ad7ce2b3f383e6',
   'assets/soundcheck.mp3': '34e53d118b11da99815d563fb200a2e688db7560f915e53383357c7b9356d521',
+  'assets/upright-61.wav': '2bbaa6ae8ace96b06d8a19521d859683375bd5d2193603aad20749d135bb3ba9',
+  'assets/upright-65.wav': '3198a666a1b7290780bb2ac77f9c879b296c43eedee2feb64ac87c6744786b25',
+  'assets/upright-69.wav': '15bcce675fc07dd80780dcd46ae2dc2d1ebc304feae7593ae85c786a1f0b4a5e',
   'assets/walnut.webp': 'fb4990aa282641e5021bc4cd05a5cae21f4ea59add26b50761b3863700cae447',
-  'catalog.js': '8878a6329f3addeddd07805a982a992d546e79cf4b56aa5c50a3656361bbe4bf',
-  'credits.txt': 'aa4f8cf97339ab2b1e466a1bcf172be194b9f9f57f5f398bad7d4729a727650b',
+  'club-image.js': '6424b166cd0bbde46771f59d290ace342ad9d7c0aff1fe08ea2fc5aa9ca27c42',
+  'club.css': '28baf17c917eb5afbd2e5b8219fd3f079c3bc882c78d570f1a4575cf30b581bf',
+  'club.js': '2fa19fa3b28e0dbc1c0089c1a0023f6facbbf886f82686b77f98efb927f48e4e',
+  'credits.txt': '041715419bbcdf8b0b1bbf2b1a3187a3fa801b79335a0f82a225130d653a597e',
   'effects.js': 'b3f735137c6fc88f865887438c568019baf653b31de186ecc6b730a04be68825',
-  'index.html': 'dd1898f7b71100e7402bde8d74abcc4430e4daf15ea9e74eb475b0c336c2eb08',
+  'index.html': '5d44006ea87c45c2d0aff5bdbad6fd5c7dedbc7dc1bd47cd17a87e9a581ce4f1',
   'lab.js': '523589c123519d109159eb7b18e95c4fa8c3e968f4ef6887d69fbca4f2f10d0d',
   'library.js': 'a9367573e9b5dd9edc87231e9ca268b3a5c27309fa08a3ef13d0a03f7317d888',
   'manifest.webmanifest': 'bff87824f6dc77dfb7c8d59640cc5a278ed80de8e290a4f505cbd94ac855d9cf',
-  'platform.js': 'b16615afa964d3d4752351d2b06ab110e6ea9eb31fca69f30a89db948aada49f',
+  'membership.js': '2376014d8e80ed56e5625418befd40e4a43485e2cf2418796141df81790f3a33',
+  'platform.js': 'f9bd17384d4a54b60b2aaa72a6e3e01f29c8cc8f9b28e850a41446ca8f02c1cf',
+  'session.js': '31b80862970b6510b78d8aeddcb4404dde0544feae940b4228afb16c6e3cfd00',
   'studio.css': '917f6d81247b2e1cad89526ffcb0924af97c3948a2bd868857ed2ff1cff19ccc',
-  'studio.js': '0cfa7bb9d45faa8033bf3ba825b71e64cdcd5d5eb7b44e8dfe46b31e2723c4ba'
+  'studio.js': 'e71658e55499b739ff0921b4534d51d0bf89d67ee743a38df44e70c6991981a1',
+  'upright.js': '4e7290f2b2460ad5050c4d42ebd3fdc8abaf8da164e948bdf4e47a66b0ca3542'
 }
 const urls = new Map(Object.entries(files).map(([path,sha]) => [new URL(path, self.registration.scope).href,sha]))
 const index = new URL('index.html', self.registration.scope).href

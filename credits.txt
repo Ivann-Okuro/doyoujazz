@@ -1,6 +1,8 @@
 Do You Jazz? · Концерты, репертуар и сет-листы
 
 Графика билетов, клавиш, винила, кассеты и нотного листа подготовлена для Do You Jazz?
+Клавиши: VSCO 2 Community Edition, Upright Piano (Versilian Studios, CC0 1.0).
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e/Keys/Upright%20Piano
 «Саундчек»: «Свинг», «Босса-нова» и «Вальс» — оригинальные инструментальные петли для тестов Do You Jazz?
 Фактуры Poly Haven (CC0): Walnut Veneer 02 — Jenelle van Heerden
 https://polyhaven.com/a/walnut_veneer_02

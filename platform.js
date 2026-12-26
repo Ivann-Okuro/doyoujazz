@@ -1,4 +1,3 @@
-import {starter} from './catalog.js'
 import {day, encodeTape, decodeTape} from './library.js'
 
 export const native = location.origin === 'https://appassets.androidplatform.net'
@@ -61,7 +60,8 @@ function transaction(next, version) {
         conflict = true
         tx.abort()
       } else if (next || !record) {
-        record = {revision:(record?.revision || 0) + 1, library:next || starter()}
+        record = {revision:(record?.revision || 0) + 1, library:next ||
+          {tags:[],songs:[],concerts:[],currentId:null,version:1}}
         store.put(record, 'current')
       }
     }
@@ -72,13 +72,21 @@ function transaction(next, version) {
     tx.onabort = () => reject(conflict ? new Error('Библиотека изменилась в другой вкладке. Откройте её заново.') : tx.error)
   })
 }
-export async function load(version) {
+export async function load(version,temporary = false) {
   if (native) {
     const result = await android('load')
     upgraded = result.upgraded
     return result.library
   }
   database = await openDatabase()
+  if (temporary) {
+    return new Promise((resolve,reject) => {
+      const read = database.transaction('library').objectStore('library').get('current')
+      read.onerror = () => reject(read.error)
+      read.onsuccess = () => resolve(read.result?.library ||
+        {tags:[],songs:[],concerts:[],currentId:null,version:1})
+    })
+  }
   const library = await transaction(null, version)
   if (library?.version !== 1) throw new Error('Неизвестная версия библиотеки')
   return library

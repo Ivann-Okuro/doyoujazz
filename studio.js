@@ -4,6 +4,8 @@ import {
 } from './library.js'
 import * as platform from './platform.js'
 import {colorWheel, depart} from './effects.js'
+import {enterClub,clubBack,clubPanel} from './club.js'
+import {canEdit,personal} from './session.js'
 
 const $ = (q, area = document) => area.querySelector(q)
 const $$ = (q, area = document) => Array.from(area.querySelectorAll(q))
@@ -29,6 +31,7 @@ function notice(text) {
   noticeTimer = setTimeout(() => { $('#notice').textContent = '' }, 2500)
 }
 async function commit(next, done) {
+  if (!canEdit()) return notice('Только чтение')
   if (saving) return
   saving = true
   try {
@@ -120,6 +123,7 @@ function home() {
     </div>
     <section class="scroll" id="cards" aria-label="${archive ? 'Архив' : 'Предстоящие концерты'}"></section>`
   $('#new').onclick = () => concertForm()
+  $('#new').hidden = !canEdit()
   $('#cards').onscroll = () => { if ($('#cards')?.scrollTop === 0) tryUpdate() }
   $$('.selector button').forEach((b,i) => b.onclick = () => {
     archive = !!i
@@ -151,16 +155,17 @@ function renderTickets() {
           </span>
         </button>
         <div class="stub">
-          <button data-edit="${i}" aria-label="Изменить концерт: ${name}">${icon('edit')}Изменить</button>
+          <button data-edit="${i}" ${canEdit() ? '' : 'hidden'} aria-label="Изменить концерт: ${name}">${icon('edit')}Изменить</button>
           <button data-open="${i}" aria-label="Сет-лист: ${name}">Сет-лист ${icon('arrow')}</button>
         </div>
       </div></article>`
   }).join('') || `<div class="empty"><h2>${archive ? 'Архив пуст' : 'Концертов пока нет'}</h2>
-    <p>${archive ? 'После выступления программа появится здесь.' : 'Нажмите «Новый концерт», чтобы собрать программу.'}</p></div>`
+    <p>${archive ? 'После выступления программа появится здесь.' : canEdit() ? 'Нажмите «Новый концерт», чтобы собрать программу.' : 'Вход выполнен. Программы пока хранятся только на устройстве, где их создали.'}</p></div>`
   $('#cards').scrollTop = 0
   $$('[data-open]').forEach(b => b.onclick = () => {
     const currentId = concerts[Number(b.dataset.open)].id
-    if (currentId === db.currentId) show('editor')
+    if (!canEdit()) { db = {...db,currentId}; show('editor') }
+    else if (currentId === db.currentId) show('editor')
     else commit({...db, currentId}, () => show('editor'))
   })
   $$('[data-edit]').forEach(b => b.onclick = () => concertForm(concerts[Number(b.dataset.edit)]))
@@ -392,6 +397,7 @@ function catalog() {
   } else {
     $('#editTags').onclick = () => manageTags()
     $('#addTrack').onclick = () => trackForm()
+    $('#editTags').hidden = $('#addTrack').hidden = !canEdit()
   }
   $('#search').oninput = e => { query = e.target.value; renderSongs() }
   $('#filter').onclick = filterSheet
@@ -414,7 +420,7 @@ function renderSongs() {
        `<i class="mini" style="--label:${hex(song.tags[0]?.color ?? 0xad6d3c)}"></i>`}
       <span class="name">${esc(song.title)}</span>${dots(song)}</button>`
   }).join('') || (songs.length ? `<div class="empty"><h2>${chosenOnly && !chosen.size ? 'Нет выбранных песен' : 'Ничего не найдено'}</h2>
-      <button class="key" id="reset">Все песни</button></div>` : '<div class="empty">Добавьте первую песню в репертуар</div>')
+      <button class="key" id="reset">Все песни</button></div>` : `<div class="empty">${canEdit() ? 'Добавьте первую песню в репертуар' : 'Репертуар на этом устройстве пока пуст'}</div>`)
   $('#songs').scrollTop = 0
   if ($('#reset')) $('#reset').onclick = () => { filters.clear(); query = ''; onlyChosen = false; catalog() }
   function updateCount() {
@@ -426,7 +432,7 @@ function renderSongs() {
     const b = event.target.closest('.song')
     if (!b) return
     const i = Number(b.dataset.song)
-    if (!picking) return trackForm(i)
+    if (!picking) return canEdit() ? trackForm(i) : sheet(songs[i].title,`<p>${songs[i].tags.map(t => esc(`${t.emoji} ${t.name}`)).join(' · ') || 'Без тегов'}</p>`)
     const {id} = songs[i]
     if (chosen.has(id)) chosen.delete(id)
     else chosen.add(id)
@@ -545,12 +551,16 @@ function tagForm(id, back) {
 function editor() {
   const c = current()
   if (!c) {
+    if (!canEdit()) {
+      stage.innerHTML = '<div class="empty"><h2>Пока нет сет-листов</h2></div>'
+      return
+    }
     stage.innerHTML = `<div class="empty"><h2>Выберите концерт или создайте новый</h2>
       <button class="key brass" id="new">${icon('plus')}Новый концерт</button></div>`
     $('#new').onclick = () => concertForm()
     return
   }
-  const past = c.date < day()
+  const past = c.date < day() || !canEdit()
   stage.innerHTML = `
     <div class="bar concert">
       <button class="touch" id="goBack" aria-label="К концертам">${icon('back')}</button>
@@ -562,12 +572,13 @@ function editor() {
       <button class="key brass" id="copy">${icon('copy')}Копировать</button>
     </div>
     <div id="program" class="scroll">
-      <p class="grip-hint">${past ? 'Сыгранный концерт · архив' : icon('grip')+'Удерживайте песню или тяните за точки'}</p>
+      <p class="grip-hint">${!canEdit() ? 'Только чтение' : past ? 'Сыгранный концерт · архив' : icon('grip')+'Удерживайте песню или тяните за точки'}</p>
       <div id="sets"></div>
       ${past ? '' : `<button class="key" id="addSet">${icon('plus')}Добавить сет</button>`}
     </div>`
   $('#goBack').onclick = goHome
   $('#rename').onclick = () => concertForm(current())
+  $('#rename').hidden = !canEdit()
   if (!past) $('#pick').onclick = () => pick(current())
   $('#copy').onclick = copyProgram
   if (!past) $('#addSet').onclick = () => editSets([...current().sets, []], () => {
@@ -590,7 +601,7 @@ function editSets(sets, done) {
 }
 function renderSets() {
   const { sets } = current()
-  const past = current().date < day()
+  const past = current().date < day() || !canEdit()
   $('#copy').disabled = !sets.some(s => s.length)
   $('#sets').innerHTML = sets.map((set, i) => `
     <section class="set" data-set="${i}" aria-label="Сет ${i+1}">
@@ -830,9 +841,9 @@ function releaseNotes(back) {
   sheet('Что нового', `<section class="bulletin">
     <p class="edition">DO YOU JAZZ? &nbsp; · &nbsp; ${version}</p>
     <h3>${back ? 'Новое в этой версии' : 'Приложение обновилось'}</h3>
-    <p><b>Билеты.</b> После правки концерта виден весь билет. Фотографии и рисунки сохранили свои цвета.</p>
-    <p><b>За пультом.</b> Клавиши пружинят, катушки крутятся, а меню открываются плавнее.</p>
-    ${platform.native ? '' : '<p><b>Обновления.</b> При возвращении приложение само проверяет, что нового. Заново добавлять иконку не нужно.</p>'}
+    <p><b>Закрытый клуб.</b> Теперь ваш музыкальный пароль подходит на телефоне и компьютере. Билет нужен только для активации или восстановления.</p>
+    <p><b>Участники и выход.</b> Под вывеской можно управлять билетами, правами и сеансами.</p>
+    <p><b>Библиотека.</b> Концерты и репертуар по-прежнему хранятся на этом устройстве. Обмен программами будет следующим этапом.</p>
     </section>
     <button class="key brass" type="button" id="gotIt">${back ? 'За кулисы' : 'К концертам'}</button>`,
     null,null,back)
@@ -841,6 +852,7 @@ function releaseNotes(back) {
 function backstage() {
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches
   sheet('За кулисами', `${tape(db)}
+    <button type="button" class="key" id="clubProfiles">${icon('ticket')}Участники и выход</button>
     <p>Репертуар, теги, концерты с обложками и архив. Один файл JSON.</p>
     <div class="actions">
       <button class="key brass" type="button" id="export">${icon('export')}Экспорт</button>
@@ -858,6 +870,8 @@ function backstage() {
       <button type="button" class="key" id="lab">Временные тесты</button>
     </div>`)
   $('#notes').onclick = () => releaseNotes(backstage)
+  $('#clubProfiles').onclick = () => clubPanel(backstage)
+  $('#import').hidden = !canEdit()
   $('#lab').onclick = async e => {
     const button = e.currentTarget
     try {
@@ -902,6 +916,7 @@ window.jazzBack = () => {
   if (cancelDrag) { cancelDrag(); return true }
   const open = $('#art[open], #confirm[open]') || $('#modal[open]')
   if (open) { $('.dismiss',open).click(); return true }
+  if (!db) return clubBack()
   if (page === 'picker') show('editor')
   else if (page !== 'home') goHome()
   else return false
@@ -911,10 +926,9 @@ document.addEventListener('click', e => {
   if (saving || dragging || $('dialog.closing')) { e.preventDefault(); e.stopPropagation() }
 }, true)
 
-async function start() {
-  cacheApp()
+async function openStudio(unsaved) {
   try {
-    db = await platform.load(version)
+    db = await platform.load(version,!personal())
   } catch {
     stage.innerHTML = `<div class="empty"><h2>Не удалось открыть библиотеку</h2>
       <p>Проверьте доступ к хранилищу устройства. Данные не заменены.</p>
@@ -929,6 +943,13 @@ async function start() {
   $('#backstage').onclick = backstage
   $('#backstage').disabled = false
   show('home')
+  if (!personal()) notice(unsaved ? 'Не удалось запомнить вход. Сеанс временный.' : 'Временный вход · библиотека доступна для чтения')
   if (platform.upgraded) releaseNotes()
 }
-start()
+cacheApp()
+enterClub({sheet,openStudio,esc}).catch(() => {
+  stage.innerHTML = `<div class="empty"><h2>Не удалось открыть клуб</h2>
+    <p>Проверьте доступ к памяти устройства. Библиотека не заменена.</p>
+    <button class="key brass">Повторить</button></div>`
+  $('button',stage).onclick = () => location.reload()
+})
