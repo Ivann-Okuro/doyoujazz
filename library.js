@@ -53,6 +53,10 @@ export function moveSong(show, from, index, to, at) {
   if (to != null) sets[to].splice(at, 0, song)
   return {...show, sets}
 }
+// A publication is a snapshot, never the editable concert or the whole tape.
+export function programSnapshot({id,name,date,sets}) {
+  return {id,name,date,sets:sets.map(set => set.map(({id,title}) => ({id,title})))}
+}
 export function programText(show, withEmoji) {
   return show.sets.map((set, i) => [`СЕТ ${i + 1}`, ...set.map((s, j) => {
     const suffix = withEmoji && s.tags.length ? '  ' + s.tags.map(t => t.emoji).join(' ') : ''

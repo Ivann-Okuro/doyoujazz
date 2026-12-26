@@ -40,6 +40,32 @@ function openDatabase() {
     }
   })
 }
+
+// Both WebView and the PWA keep this read-only copy outside the editable
+// library record, so neither a tape import nor an export can transfer it.
+export async function programCopy(key, value) {
+  const db = await openDatabase()
+  try {
+    return await new Promise((resolve,reject) => {
+      const tx = db.transaction('library',value === undefined ? 'readonly' : 'readwrite')
+      const store = tx.objectStore('library')
+      let result
+      if (value === null) store.delete(key)
+      else {
+        const read = store.get(key)
+        read.onsuccess = () => {
+          result = read.result
+          if (value && (!result || value.revision >= result.revision)) {
+            store.put(value,key)
+            result = value
+          }
+        }
+      }
+      tx.oncomplete = () => resolve(result)
+      tx.onabort = () => reject(tx.error)
+    })
+  } finally { db.close() }
+}
 function transaction(next, version) {
   return new Promise((resolve, reject) => {
     const tx = database.transaction('library', 'readwrite')

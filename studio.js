@@ -1,11 +1,12 @@
 import {
   covers, kinds, day, currentShow, newId, replace, saveShow, removeShow, updateSongs, updateTags,
-  selectSongs, moveSong, programText
+  selectSongs, moveSong, programText, programSnapshot
 } from './library.js'
 import * as platform from './platform.js'
 import {colorWheel, depart} from './effects.js'
 import {enterClub,clubBack,clubPanel,idleEntry} from './club.js'
-import {canEdit,personal} from './session.js'
+import {canEdit,personal,watchSession} from './session.js'
+import {clubProgram} from './program.js'
 
 const $ = (q, area = document) => area.querySelector(q)
 const $$ = (q, area = document) => Array.from(area.querySelectorAll(q))
@@ -49,11 +50,12 @@ async function commit(next, done) {
   db = next
   done?.()
 }
-let page = 'home', archive = false, dateRendered
+let page = 'home', archive = false, dateRendered, onStage
+const group = clubProgram(renderGroup)
 function updateArchive() {
   if (!db || dateRendered === day() || saving || dragging) return
   if (page === 'home') renderTickets()
-  else if (page !== 'library' && current()?.date < day()) {
+  else if ((page === 'picker' || page === 'editor') && current()?.date < day()) {
     closeSheets()
     show('editor')
   }
@@ -63,7 +65,7 @@ window.addEventListener('focus', updateArchive)
 document.addEventListener('visibilitychange', updateArchive)
 setInterval(updateArchive, 60_000)
 let query = '', filters = new Set(), onlyChosen = false
-const titles = { home: 'Концерты', library: 'Репертуар', editor: 'Сет-лист', picker: 'Выбор песен' }
+const titles = { home:'Концерты', library:'Репертуар', editor:'Сет-лист', picker:'Выбор песен', shared:'Программа группы' }
 
 function show(next, scroll = 0) {
   const changed = next !== page
@@ -75,11 +77,12 @@ function show(next, scroll = 0) {
   page = next
   document.title = `Do You Jazz? — ${titles[page]}`
   $$('nav button').forEach(button => {
-    if (button.dataset.page === next) button.setAttribute('aria-current', 'page')
+    if (button.dataset.page === (next === 'shared' ? 'editor' : next)) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
   })
   $('nav').hidden = page === 'picker'
   if (page === 'home') home()
+  else if (page === 'shared') sharedProgram()
   else if (page === 'editor') editor()
   else catalog()
   const list = $('.scroll', stage)
@@ -103,6 +106,7 @@ function revealTicket(index) {
   }
 }
 function goHome() {
+  if (page === 'shared') archive = false
   const concert = page === 'editor' && current()
   if (concert) archive = concert.date < day()
   show('home')
@@ -140,7 +144,12 @@ function renderTickets() {
     .sort((a,b) => (archive ? -1 : 1) * concerts[a].date.localeCompare(concerts[b].date) || b - a)
   $$('.selector button').forEach((b,i) => b.setAttribute('aria-pressed', !!i === archive))
   $('#cards').setAttribute('aria-label', archive ? 'Архив' : 'Предстоящие концерты')
-  $('#cards').innerHTML = ids.map((i,position) => {
+  const groupBoard = archive ? '' : `<section id="groupBoard" aria-label="Программа группы">
+    <div class="group-label"><h2>Программа группы</h2>${refreshButton()}</div>
+    <div id="publishedCard"></div>
+    <p class="group-status" role="status"></p>
+    </section>${ids.length ? '<h2 class="local-label">На устройстве</h2>' : ''}`
+  const tickets = ids.map((i,position) => {
     const c = concerts[i], name = esc(c.name)
     return `<article class="ticket ${c.mic ? 'mic' : ''}" aria-label="${name}">
       <div class="stock">
@@ -159,8 +168,10 @@ function renderTickets() {
           <button data-open="${i}" aria-label="Сет-лист: ${name}">Сет-лист ${icon('arrow')}</button>
         </div>
       </div></article>`
-  }).join('') || `<div class="empty"><h2>${archive ? 'Архив пуст' : 'Концертов пока нет'}</h2>
-    <p>${archive ? 'После выступления программа появится здесь.' : canEdit() ? 'Нажмите «Новый концерт», чтобы собрать программу.' : 'Вход выполнен. Программы пока хранятся только на устройстве, где их создали.'}</p></div>`
+  }).join('')
+  $('#cards').innerHTML = groupBoard + (tickets || (archive ? `<div class="empty"><h2>Архив пуст</h2>
+    <p>После выступления программа появится здесь.</p></div>` : ''))
+  renderGroup()
   $('#cards').scrollTop = 0
   $$('[data-open]').forEach(b => b.onclick = () => {
     const currentId = concerts[Number(b.dataset.open)].id
@@ -169,6 +180,114 @@ function renderTickets() {
     else commit({...db, currentId}, () => show('editor'))
   })
   $$('[data-edit]').forEach(b => b.onclick = () => concertForm(concerts[Number(b.dataset.edit)]))
+}
+const stamp = new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
+const when = date => stamp.format(new Date(date))
+function refreshButton() {
+  return `<button type="button" id="refreshProgram" aria-label="Обновить программу группы">${icon('sync')}Обновить</button>`
+}
+function renderGroup() {
+  const {latest,checked,saved,busy,error} = group.state
+  const draft = $('#publishState')
+  if (draft) {
+    const c = current()
+    const matches = latest?.show.id === c.id
+    draft.hidden = !matches
+    if (matches) {
+      const same = JSON.stringify(programSnapshot(c)) === JSON.stringify(programSnapshot(latest.show))
+      draft.textContent = same ? `Опубликовано · №${latest.revision}` : `Черновик отличается от №${latest.revision}`
+    }
+  }
+  const refresh = $('#refreshProgram')
+  if (refresh) {
+    refresh.disabled = busy
+    refresh.onclick = group.refresh
+  }
+  const status = $('.group-status')
+  if (status) {
+    const sync = !navigator.onLine ? 'Нет сети' : busy ? 'Проверяем…' : error
+    const local = !latest ? '' : !personal() ? 'Временный вход' :
+      !saved ? 'Копия не сохранена' : !offlineReady ? 'Офлайн-запуск не подтверждён' :
+      page === 'shared' && latest.revision !== onStage.revision ? `№${latest.revision} доступна без сети` : 'Доступна без сети'
+    const last = checked ? `Сверено ${when(checked)}` : ''
+    status.textContent = [sync,page === 'shared' && sync ? '' : last,local].filter(Boolean).join(' · ')
+  }
+  const host = $('#publishedCard')
+  if (host && host.dataset.edition !== String(latest?.revision || 0)) {
+    host.dataset.edition = latest?.revision || 0
+    if (latest) {
+      const {show:c,revision,author,published} = latest
+      host.innerHTML = `<button type="button" id="openProgram" class="club-bill">
+        <span class="date">${dateLabel(c.date)} · №${revision}</span>
+        <span class="event">${esc(c.name)}</span>
+        <span class="stats">${setsCount(c.sets.length)} · ${songsCount(c.sets.flat().length)}</span>
+        <span class="byline">${esc(author)} · ${when(published)}</span>
+        <span class="bill-open">Открыть сет-лист ${icon('arrow')}</span>
+      </button>`
+      $('#openProgram').onclick = () => { onStage = group.state.latest; show('shared') }
+    } else host.innerHTML = '<p class="group-empty"></p>'
+  }
+  if ($('.group-empty')) $('.group-empty').textContent = !checked ?
+    (busy ? 'Получаем программу…' : 'Для первой загрузки нужна связь с клубом.') :
+    canEdit() ? 'Откройте сет-лист концерта и нажмите «Опубликовать группе».' : 'Программу ещё не опубликовали.'
+  if ($('#openNew')) {
+    const newer = latest && latest.revision > onStage.revision
+    $('#openNew').hidden = !newer
+    $('#refreshProgram').hidden = !!newer
+    if (newer) $('#openNew').textContent = `Открыть №${latest.revision}`
+  }
+}
+function sharedProgram() {
+  const {show:c,revision,author,published} = onStage
+  stage.innerHTML = `<div class="bar concert">
+    <button class="touch" id="goBack" aria-label="К концертам">${icon('back')}</button>
+    <div><small>${dateLabel(c.date)}</small><h2>${esc(c.name)}</h2></div>
+    <button class="touch" id="copyShared" aria-label="Копировать сет-лист">${icon('copy')}</button>
+    </div>
+    <div class="group-label stage-edition"><b>Для группы · №${revision}</b>${refreshButton()}
+      <button id="openNew" type="button" class="key brass" hidden></button></div>
+    <div id="program" class="scroll">
+      <p class="byline">${esc(author)} · ${when(published)}</p>
+      <p class="group-status" role="status"></p>
+      <div id="sets"></div>
+    </div>`
+  $('#goBack').onclick = goHome
+  $('#copyShared').onclick = () => copyProgram(c)
+  $('#openNew').onclick = () => { onStage = group.state.latest; show('shared') }
+  renderGroup()
+  renderSets(c)
+}
+function publishPreview() {
+  const snapshot = programSnapshot(current())
+  const head = group.state.latest
+  const base = head?.revision || 0
+  const replacing = head && head.show.id !== snapshot.id
+  const warning = replacing ? `Вместо «${esc(head.show.name)}» №${base} группа увидит этот концерт.` :
+    head ? `Обновится программа №${base} от ${when(head.published)}.` : 'Программа станет доступна всем участникам клуба.'
+  sheet('Опубликовать группе?',`
+    <p>${warning}</p>
+    <section class="bulletin preview-program"><h3>${esc(snapshot.name)}</h3>
+      <p class="edition">${dateLabel(snapshot.date)}</p>
+      <div>${esc(programText(snapshot,false))}</div></section>
+    <p class="hint">Отправим только название, дату, сеты и песни. Обложка, теги и остальной репертуар останутся на устройстве.</p>`,
+    async () => {
+      if (saving || !canEdit()) return
+      saving = true
+      const submit = $('button[type=submit]',dialog)
+      const label = submit.textContent
+      submit.disabled = true
+      submit.textContent = 'Отправляем…'
+      try {
+        const revision = await group.publish(snapshot,base)
+        dialog.close()
+        notice(`Опубликовано для группы · №${revision}`)
+      } catch (e) {
+        if (e.code === 'conflict') group.refresh()
+        submit.disabled = e.code === 'conflict' || e.code === 'forbidden'
+        submit.textContent = label
+        feedback(dialog,e.code === 'offline' ? 'Нет подтверждения от клуба. Проверьте программу или повторите отправку.' : e.message)
+      } finally { saving = false }
+    },replacing ? 'Заменить' : 'Опубликовать')
 }
 function feedback(target, text) {
   const info = $('.feedback', target)
@@ -311,7 +430,7 @@ function concertForm(c) {
     $('#plusSet').onclick = () => { count.stepUp(); count.oninput() }
     $('#minusSet').onclick = () => { count.stepDown(); count.oninput() }
   } else {
-    deletion('Удалить концерт', c.name, 'Концерт и его программа будут удалены. Песни останутся в репертуаре.', () => {
+    deletion('Удалить концерт', c.name, 'Удалится концерт на этом устройстве. Песни в репертуаре и публикация в клубе сохранятся.', () => {
       const index = db.concerts.indexOf(c)
       commit(removeShow(db,c), () => {
         closeSheets()
@@ -572,6 +691,8 @@ function editor() {
       <button class="key brass" id="copy">${icon('copy')}Копировать</button>
     </div>
     <div id="program" class="scroll">
+      ${past ? '' : `<button class="key" type="button" id="publish">${icon('export')}Опубликовать группе</button>
+        <p id="publishState" role="status" hidden></p>`}
       <p class="grip-hint">${!canEdit() ? 'Только чтение' : past ? 'Сыгранный концерт · архив' : icon('grip')+'Удерживайте песню или тяните за точки'}</p>
       <div id="sets"></div>
       ${past ? '' : `<button class="key" id="addSet">${icon('plus')}Добавить сет</button>`}
@@ -580,7 +701,8 @@ function editor() {
   $('#rename').onclick = () => concertForm(current())
   $('#rename').hidden = !canEdit()
   if (!past) $('#pick').onclick = () => pick(current())
-  $('#copy').onclick = copyProgram
+  $('#copy').onclick = () => copyProgram()
+  if (!past) $('#publish').onclick = publishPreview
   if (!past) $('#addSet').onclick = () => editSets([...current().sets, []], () => {
     $('#program').scrollTo({top:$('#program').scrollHeight,behavior:reducedMotion.matches?'auto':'smooth'})
   })
@@ -599,10 +721,14 @@ function editSets(sets, done) {
     done?.()
   })
 }
-function renderSets() {
-  const { sets } = current()
-  const past = current().date < day() || !canEdit()
-  $('#copy').disabled = !sets.some(s => s.length)
+function renderSets(shared) {
+  const {sets} = shared || current()
+  const past = !!shared || current().date < day() || !canEdit()
+  if (!shared) $('#copy').disabled = !sets.some(s => s.length)
+  if ($('#publish')) {
+    $('#publish').disabled = !sets.some(s => s.length)
+    renderGroup()
+  }
   $('#sets').innerHTML = sets.map((set, i) => `
     <section class="set" data-set="${i}" aria-label="Сет ${i+1}">
       <div class="band">
@@ -613,7 +739,7 @@ function renderSets() {
       ${set.map((song,j) => `<div class="track">
         <${past ? 'div' : 'button'} class="trackName" ${past ? '' : `aria-label="${j+1}. ${esc(song.title)}. Переместить"`}>
           <span class="num">${String(j+1).padStart(2,'0')}</span>
-          <span class="name">${esc(song.title)}</span>${dots(song)}
+          <span class="name">${esc(song.title)}</span>${shared ? '' : dots(song)}
         </${past ? 'div' : 'button'}>
         ${past ? '' : `<button class="grip" aria-label="Перетащить: ${esc(song.title)}">${icon('grip')}</button>`}
       </div>`).join('') || (past ? '<p class="dropEmpty">В этом сете нет песен</p>' :
@@ -667,8 +793,8 @@ function moveMenu(i,j) {
   }
   $('#remove').onclick = () => send(null)
 }
-function copyProgram() {
-  sheet('Копирование', `<label class="toggle"><input type="checkbox" id="withEmoji">С эмодзи</label>
+function copyProgram(shared) {
+  sheet('Копирование', `${shared ? '' : '<label class="toggle"><input type="checkbox" id="withEmoji">С эмодзи</label>'}
     <textarea aria-label="Текст сет-листа" rows="11" readonly></textarea>`, async () => {
     try {
       await platform.copyText($('textarea',dialog).value)
@@ -680,8 +806,9 @@ function copyProgram() {
     }
   }, 'Копировать')
   const toggle = $('#withEmoji')
-  toggle.onchange = () => { $('textarea',dialog).value = programText(current(), toggle.checked) }
-  toggle.onchange()
+  const fill = () => { $('textarea',dialog).value = programText(shared || current(),!!toggle?.checked) }
+  if (toggle) toggle.onchange = fill
+  fill()
 }
 
 // Pointer capture сохраняет жест за ручкой даже после выхода пальца за строку.
@@ -793,6 +920,7 @@ function tape(data) {
     </section><div class="reels"><i></i><span>DO YOU JAZZ? &nbsp;●&nbsp; ${version}</span><i></i></div></div>`
 }
 let offline = 'Подготовка к работе без сети…'
+let offlineReady = platform.native
 let lab, updateTimer, available, offered
 function updateSafe() {
   return !document.hidden && !saving && !dragging && !lab?.busy() && !$('dialog[open]') &&
@@ -865,6 +993,8 @@ async function cacheApp() {
   try {
     navigator.serviceWorker?.addEventListener('message', progress)
     if (!await platform.prepareOffline(updateReady)) throw new Error()
+    offlineReady = true
+    renderGroup()
     updateStatus('Готово к работе без сети')
     if (firstVisit && !dialog.open && !$('#notice').textContent) notice(offline)
   } catch {
@@ -878,10 +1008,9 @@ function releaseNotes(back) {
   sheet('Что нового', `<section class="bulletin">
     <p class="edition">DO YOU JAZZ? &nbsp; · &nbsp; ${version}</p>
     <h3>${back ? 'Новое в этой версии' : 'Приложение обновилось'}</h3>
-    ${platform.native ? '' : '<p><b>Обновления сайта.</b> Проверяем раз в сутки. Когда новая версия загрузится, выберите «Обновить» или «Позже». Проверить вручную можно на входе или под вывеской.</p>'}
-    <p><b>Закрытый клуб.</b> Ваш музыкальный пароль подходит на телефоне и компьютере. Билет нужен только для активации или восстановления.</p>
-    <p><b>Участники и выход.</b> Под вывеской можно управлять билетами, правами и сеансами.</p>
-    <p><b>Библиотека.</b> Концерты и репертуар по-прежнему хранятся на этом устройстве. Обмен программами будет следующим этапом.</p>
+    <p><b>Программа группы.</b> В «Концертах» появилась общая программа. Нажмите «Обновить», чтобы сверить её перед выходом на сцену.</p>
+    <p><b>Для редакторов.</b> В сет-листе нажмите «Опубликовать группе». В клубе одна программа. Ваши правки остаются на устройстве до следующей публикации.</p>
+    <p><b>Без сети.</b> На личном устройстве дождитесь «Доступна без сети». Открытый сет-лист не меняется, пока вы сами не выберете новую редакцию.</p>
     </section>
     <button class="key brass" type="button" id="gotIt">${back ? 'За кулисы' : 'К концертам'}</button>`,
     null,null,back)
@@ -899,7 +1028,7 @@ function backstage() {
     ${!platform.native && navigator.canShare ? '<button type="button" id="share">Поделиться копией</button>' : ''}
     ${platform.native ? '' : `<section class="offline-note">
       <p id="offline" role="status">${esc(offline)}</p>
-      <p class="hint">Изменения хранятся только здесь. Для переноса на другой телефон сохраните мастер-копию.</p>
+      <p class="hint">Мастер-копия содержит местную библиотеку. Опубликованная программа хранится отдельно.</p>
       ${!standalone ? '<p class="hint">На iPhone: в Safari нажмите «Поделиться» → «На экран Домой». Для работы запустите приложение с иконки, пока есть интернет.</p>' : ''}
       <button class="key" type="button" id="checkApp">${available ? 'Обновить приложение' : 'Проверить обновления'}</button>
     </section>`}
@@ -966,6 +1095,10 @@ document.addEventListener('click', e => {
 }, true)
 
 async function openStudio(unsaved) {
+  watchSession(() => {
+    // A grant change affects the next screen. Revocation still locks immediately.
+    if (page !== 'shared') location.reload()
+  })
   try {
     db = await platform.load(version,!personal())
   } catch {
@@ -976,12 +1109,18 @@ async function openStudio(unsaved) {
     return
   }
   $$('nav [data-page]').forEach(b => b.onclick = () => {
-    if (b.dataset.page === 'home' && page === 'editor') goHome()
+    if (b.dataset.page === 'home' && (page === 'editor' || page === 'shared')) goHome()
+    else if (b.dataset.page === 'editor' && page === 'shared') return
+    else if (b.dataset.page === 'editor' && !current() && group.state.latest) {
+      onStage = group.state.latest
+      show('shared')
+    }
     else show(b.dataset.page)
   })
   $('#backstage').onclick = backstage
   $('#backstage').disabled = false
   show('home')
+  group.start()
   if (!personal()) notice(unsaved ? 'Не удалось запомнить вход. Сеанс временный.' : 'Временный вход · библиотека доступна для чтения')
   if (platform.upgraded) releaseNotes()
 }

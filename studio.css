@@ -207,6 +207,38 @@ button.key{padding:0 .92rem;flex:none;border:1px solid #1d1109}
 .stub button:last-child{order:2}
 .empty{padding:36px 20px;text-align:center;display:grid;gap:14px;justify-items:center}
 .empty p{font-size:.9rem;color:var(--muted)}
+
+/* The pinned club programme and the local working tickets are different objects. */
+#groupBoard{margin-top:-9px}
+.group-label{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--gold)}
+.group-label h2,.local-label,.stage-edition b{
+  font:600 1rem/1.3 Oswald,sans-serif;letter-spacing:.065em;text-transform:uppercase
+}
+.local-label{display:flex;align-items:center;gap:14px;margin:20px 0 12px;color:var(--muted)}
+.local-label::after{content:'';height:1px;flex:1;background:#bb996974}
+#refreshProgram{font-size:.8rem;gap:6px;flex:none}
+#refreshProgram svg{width:16px}
+#refreshProgram:disabled svg{animation:turn 1s linear infinite}
+.group-status,.group-empty,.byline{font-size:.78rem;line-height:1.5;overflow-wrap:anywhere}
+.group-status{margin-top:8px;color:var(--muted)}
+.group-empty{background:#120c0a69;border:1px dashed #cbaa754d;padding:10px 13px;border-radius:7px;color:#ddceb8}
+.club-bill{
+  background:linear-gradient(100deg,#ffedc9ef 32%,#f8dfa485 80%),url(assets/print_piano.webp) right center/auto 108% no-repeat,var(--paper);
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;text-align:left;
+  justify-items:start;width:100%;padding:14px 17px 12px;border-radius:6px;border-left:7px solid #25625d;
+  color:var(--ink);--accent:#164842;box-shadow:inset 0 1px #fff8,0 2px #b68c57,0 5px 7px #07040399
+}
+.club-bill .event{font-size:1.49rem}
+.club-bill .byline{font-weight:600}
+.bill-open{width:100%;padding-top:8px;margin-top:3px;border-top:1px dashed #63462780;display:flex;justify-content:space-between;color:var(--accent)}
+.stage-edition{margin:0 var(--gutter);border-block:1px solid #d1a56655;min-height:50px}
+.stage-edition #openNew{min-height:40px;padding-inline:12px}
+#program>.group-status{margin:3px 0 14px}
+#program>.byline{color:var(--cream)}
+#publishState{font-size:.8rem;text-align:center;color:var(--gold);margin-top:6px}
+#program .band{min-height:42px}
+#publish{width:100%;color:var(--gold);margin:3px 0}
+.preview-program div{white-space:pre-wrap;line-height:1.65}
 @media(max-height:820px), (min-width:600px) and (max-height:860px){
   .heading{padding-block:14px 12px}
   .keys button{min-height:54px}

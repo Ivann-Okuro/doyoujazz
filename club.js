@@ -1,5 +1,5 @@
 import {minimum,maximum,cleanCode,displayCode,ticketInput} from './membership.js'
-import {request,receipt,authenticate,restore,logout,watchSession,personal} from './session.js'
+import {request,receipt,authenticate,restore,logout,personal} from './session.js'
 import {mountKeys,keyboard,preloadKeys} from './upright.js'
 import {noteSheet,liveSheet,invitation,exportImage} from './club-image.js'
 import {copyText,native} from './platform.js'
@@ -92,7 +92,6 @@ function admit(member) {
   current = member
   keys?.destroy()
   keys = previous = null
-  watchSession()
   return openStudio(member.unsaved)
 }
 export function clubBack() {

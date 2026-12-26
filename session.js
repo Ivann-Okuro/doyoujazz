@@ -1,4 +1,4 @@
-import {native,android} from './platform.js'
+import {native,android,programCopy} from './platform.js'
 
 const endpoint = 'https://zwqurgsbrvshnouoploz.supabase.co/functions/v1/club'
 const storageKey = `JazzPass:${new URL('.',location.href).pathname}`
@@ -12,11 +12,15 @@ const errors = {
   revoked:'Сеанс завершён. Войдите заново.',
   ticket:'Билет не найден, истёк или уже погашен.',
   rate:'Слишком много попыток. Повторите через 10 минут.',
+  program:'Проверьте название, дату и песни. До 64 сетов и 256 песен без повторов.',
+  tooLarge:'Программа слишком большая. Сократите список и повторите.',
+  conflict:'В клубе уже другая редакция. Сверьте её с черновиком перед новой публикацией.',
   offline:'Нет связи с клубом. Проверьте интернет и повторите попытку.'
 }
 let session, checking, closing = false, lastActive = Date.now(), checkedActivity = 0
 export const personal = () => !!session?.personal
 export const canEdit = () => personal() && !!session.member.canEdit && !closing
+export const active = () => !!session && !closing
 export const receipt = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),
   v => v.toString(16).padStart(2,'0')).join('')
 
@@ -25,16 +29,28 @@ async function save(value) {
   if (value) localStorage.setItem(storageKey,JSON.stringify(value))
   else localStorage.removeItem(storageKey)
 }
+// Partition the offline copy by the remembered login, not the public member ID.
+export async function savedProgram(value) {
+  if (!personal()) return
+  const bytes = new TextEncoder().encode('program:'+session.token)
+  const key = await crypto.subtle.digest('SHA-256',bytes)
+  if (!closing || value === null) return programCopy('program:'+new Uint8Array(key).join('.'),value)
+}
+async function forget() {
+  if (!personal()) return
+  await save(null)
+  await savedProgram(null).catch(() => {})
+}
 async function lock() {
   closing = true
   document.body.hidden = true
-  if (personal()) await save(null)
+  await forget()
   session = null
   location.reload()
 }
-export async function request(action, data = {}) {
+export async function request(action, data = {}, timeout = 15000) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(),15000)
+  const timer = setTimeout(() => controller.abort(),timeout)
   let result
   try {
     const res = await fetch(endpoint,{
@@ -78,7 +94,7 @@ export async function authenticate(login, data) {
 export async function logout() {
   closing = true
   const remote = request('logout').catch(() => {})
-  if (personal()) await save(null)
+  await forget()
   session = null
   await Promise.race([remote,new Promise(resolve => setTimeout(resolve,2500))])
   await lock()
@@ -92,7 +108,9 @@ export async function restore() {
   }
   try {
     if (!navigator.onLine) return session
-    const {member} = await request('me')
+    // Check for a revocation first when connected, but don't block the local
+    // programme for a full request timeout on a Wi-Fi network without internet.
+    const {member} = await request('me',{},2500)
     session.member = member
     await save(session)
   } catch (error) {
@@ -101,7 +119,7 @@ export async function restore() {
   }
   return session
 }
-export function watchSession() {
+export function watchSession(rightsChanged) {
   const idle = () => !personal() && Date.now()-lastActive >= 30*60_000
   function touch() {
     if (closing) return
@@ -119,9 +137,9 @@ export function watchSession() {
       checkedActivity = activity
       if (closing) return
       if (member.canEdit !== session.member.canEdit || member.canInvite !== session.member.canInvite) {
-        session.member = member
+        Object.assign(session.member,member)
         if (personal()) await save(session)
-        location.reload()
+        rightsChanged()
       }
     } catch { /* Only an explicit revocation closes a personal session. */ }
     finally { checking = false }
