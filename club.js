@@ -436,8 +436,8 @@ function passActions(m) {
   action('savePass',async () => { if (await exportImage(await invitation(m))) warning('Билет сохранён.') })
 }
 
-export function clubPanel(back) {
-  const refresh = () => clubPanel(back)
+export function clubPanel(back,hasEdits) {
+  const refresh = () => clubPanel(back,hasEdits)
   const rights = (m = {}) => `
     <label class="toggle"><input type="checkbox" id="canEdit" ${m.canEdit ? 'checked' : ''}>Редактировать репертуар и концерты</label>
     <label class="toggle"><input type="checkbox" id="canInvite" ${m.canInvite ? 'checked' : ''}>Приглашать новых музыкантов</label>`
@@ -488,7 +488,11 @@ export function clubPanel(back) {
     <div id="roster">${current.admin ? 'Загружаем состав…' : ''}</div>
     ${status}${button('endOthers','Выйти на других устройствах')}
     ${button('leaveClub','Выйти из аккаунта')}`,null,null,back)
-  action('leaveClub',logout)
+  action('leaveClub',async () => {
+    if (!await hasEdits()) return logout()
+    sheet('Есть неотправленные правки',`<p>При выходе удалятся ваши правки общей программы на этом устройстве. Чтобы сохранить их, вернитесь в «Концерты» и завершите обмен.</p>`,
+      logout,'Выйти и удалить',refresh)
+  })
   action('endOthers',async () => {
     await request('others')
     warning('Другие сеансы завершены.')

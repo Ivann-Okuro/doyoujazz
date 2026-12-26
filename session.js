@@ -147,8 +147,13 @@ export function watchSession(rightsChanged) {
   for (const name of ['pointerdown','keydown','wheel']) addEventListener(name,touch,{passive:true})
   addEventListener('online',verify)
   addEventListener('pageshow',e => { if (e.persisted) location.reload() })
-  addEventListener('storage',e => { if (personal() && e.key===storageKey &&
-    JSON.parse(e.newValue)?.token !== session.token) location.reload() })
+  addEventListener('storage',async e => {
+    if (!personal() || closing || e.key !== storageKey || JSON.parse(e.newValue)?.token === session.token) return
+    closing = true
+    document.body.hidden = true
+    await savedProgram(null).catch(() => {})
+    location.reload()
+  })
   document.addEventListener('visibilitychange',verify)
   setInterval(verify,60_000)
 }

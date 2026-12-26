@@ -50,7 +50,7 @@ async function commit(next, done) {
   db = next
   done?.()
 }
-let page = 'home', archive = false, dateRendered, onStage
+let page = 'home', archive = false, dateRendered, onStage, jointView
 const group = clubProgram(renderGroup)
 function updateArchive() {
   if (!db || dateRendered === day() || saving || dragging) return
@@ -65,7 +65,8 @@ window.addEventListener('focus', updateArchive)
 document.addEventListener('visibilitychange', updateArchive)
 setInterval(updateArchive, 60_000)
 let query = '', filters = new Set(), onlyChosen = false
-const titles = { home:'Концерты', library:'Репертуар', editor:'Сет-лист', picker:'Выбор песен', shared:'Программа группы' }
+const titles = { home:'Концерты', library:'Репертуар', editor:'Сет-лист', picker:'Выбор песен',
+  shared:'Программа группы', joint:'Правки группы' }
 
 function show(next, scroll = 0) {
   const changed = next !== page
@@ -77,12 +78,13 @@ function show(next, scroll = 0) {
   page = next
   document.title = `Do You Jazz? — ${titles[page]}`
   $$('nav button').forEach(button => {
-    if (button.dataset.page === (next === 'shared' ? 'editor' : next)) button.setAttribute('aria-current', 'page')
+    if (button.dataset.page === (['shared','joint'].includes(next) ? 'editor' : next)) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
   })
   $('nav').hidden = page === 'picker'
   if (page === 'home') home()
   else if (page === 'shared') sharedProgram()
+  else if (page === 'joint') jointEditor()
   else if (page === 'editor') editor()
   else catalog()
   const list = $('.scroll', stage)
@@ -106,7 +108,7 @@ function revealTicket(index) {
   }
 }
 function goHome() {
-  if (page === 'shared') archive = false
+  if (page === 'shared' || page === 'joint') archive = false
   const concert = page === 'editor' && current()
   if (concert) archive = concert.date < day()
   show('home')
@@ -148,6 +150,7 @@ function renderTickets() {
     <div class="group-label"><h2>Программа группы</h2>${refreshButton()}</div>
     <div id="publishedCard"></div>
     <p class="group-status" role="status"></p>
+    ${jointButton()}
     </section>${ids.length ? '<h2 class="local-label">На устройстве</h2>' : ''}`
   const tickets = ids.map((i,position) => {
     const c = concerts[i], name = esc(c.name)
@@ -186,8 +189,19 @@ const when = date => stamp.format(new Date(date))
 function refreshButton() {
   return `<button type="button" id="refreshProgram" aria-label="Обновить программу группы">${icon('sync')}Обновить</button>`
 }
+function jointButton() {
+  return '<button type="button" class="key" id="joint" hidden></button>'
+}
 function renderGroup() {
-  const {latest,checked,saved,busy,error} = group.state
+  const {latest,checked,saved,busy,error,work} = group.state
+  const conflict = work?.conflicts
+  const joint = $('#joint')
+  if (joint) {
+    joint.hidden = !canEdit() || !latest || (!saved && !work) || (page === 'shared' && onStage.revision !== latest.revision)
+    joint.classList.toggle('brass',!!conflict)
+    joint.textContent = conflict ? 'Сравнить варианты' : work ? 'Мои правки' : 'Изменить программу'
+    joint.onclick = () => conflict ? review(work) : show('joint')
+  }
   const draft = $('#publishState')
   if (draft) {
     const c = current()
@@ -210,7 +224,10 @@ function renderGroup() {
       !saved ? 'Копия не сохранена' : !offlineReady ? 'Офлайн-запуск не подтверждён' :
       page === 'shared' && latest.revision !== onStage.revision ? `№${latest.revision} доступна без сети` : 'Доступна без сети'
     const last = checked ? `Сверено ${when(checked)}` : ''
-    status.textContent = [sync,page === 'shared' && sync ? '' : last,local].filter(Boolean).join(' · ')
+    const progress = !work ? '' : !canEdit() ? 'Правки ожидают права на запись' :
+      conflict ? 'Нужен выбор редактора' : busy ? 'Отправляем правки…' : 'Правки ждут отправки'
+    status.textContent = [progress,busy && progress ? '' : sync,
+      page === 'shared' && sync ? '' : last,local].filter(Boolean).join(' · ')
   }
   const host = $('#publishedCard')
   if (host && host.dataset.edition !== String(latest?.revision || 0)) {
@@ -236,6 +253,7 @@ function renderGroup() {
     $('#refreshProgram').hidden = !!newer
     if (newer) $('#openNew').textContent = `Открыть №${latest.revision}`
   }
+  if (page === 'joint') renderJoint()
 }
 function sharedProgram() {
   const {show:c,revision,author,published} = onStage
@@ -250,6 +268,7 @@ function sharedProgram() {
       <p class="byline">${esc(author)} · ${when(published)}</p>
       <p class="group-status" role="status"></p>
       <div id="sets"></div>
+      ${jointButton()}
     </div>`
   $('#goBack').onclick = goHome
   $('#copyShared').onclick = () => copyProgram(c)
@@ -257,13 +276,111 @@ function sharedProgram() {
   renderGroup()
   renderSets(c)
 }
+
+// This editor always works on the published snapshot, even on a phone with
+// no local repertoire. Stage and local tickets keep their own selection.
+function jointEditor() {
+  jointView = null
+  stage.innerHTML = `<div class="bar concert">
+    <button class="touch" id="goBack" aria-label="К концертам">${icon('back')}</button>
+    <div><small></small><h2></h2></div>
+    <button class="touch" id="renameJoint" aria-label="Название и дата">${icon('edit')}</button>
+    </div>
+    <div class="group-label stage-edition"><b>Правки группы</b>${refreshButton()}</div>
+    <div id="program" class="scroll">
+      <p id="editProgress" role="status"></p>
+      <button type="button" class="key brass" id="compare" hidden>Сравнить варианты</button>
+      <p class="joint-hint">Карандаш — название и дата. Меняйте порядок внутри сета. При наличии сети правки отправятся автоматически.</p>
+      <div id="sets"></div>
+      <button class="key brass" id="finishJoint">${icon('check')}Готово</button>
+    </div>`
+  $('#goBack').onclick = $('#finishJoint').onclick = goHome
+  $('#compare').onclick = () => review(group.state.work)
+  $('#renameJoint').onclick = () => {
+    const view = jointView
+    sheet('Название и дата',`${nameField('Название концерта',view.show.name)}
+      <label>Дата<input name="date" type="date" required value="${view.show.date}" max="9999-12-31"></label>`,
+      form => saveJoint(view,{...view.show,name:form.get('title').trim(),date:form.get('date')}))
+  }
+  preventDragScroll()
+  renderGroup()
+}
+function renderJoint() {
+  const {latest,work,busy,error} = group.state
+  const blocked = !!work?.conflicts || !canEdit()
+  $('#compare').hidden = !work?.conflicts || !canEdit()
+  $('#renameJoint').disabled = blocked
+  $('#editProgress').textContent = !canEdit() ? 'Только чтение' :
+    work?.conflicts ? 'Есть разные варианты. Обе версии сохранены.' :
+    work ? !navigator.onLine ? 'Сохранено на устройстве · ждём сеть' :
+      busy ? 'Отправляем правки…' : error || 'Сохранено на устройстве · ждём отправки' :
+    error || `${navigator.onLine ? 'В группе' : 'Нет сети · копия'} · №${latest.revision}`
+  if (dragging || dialog.open) return
+  if (jointView && jointView.revision === latest.revision && jointView.id === work?.id &&
+      jointView.blocked === blocked) return
+  jointView = {revision:latest.revision,id:work?.id,show:work?.show || latest.show,blocked}
+  $('.concert h2').textContent = jointView.show.name
+  $('.concert small').textContent = dateLabel(jointView.show.date)
+  renderSets(jointView.show)
+}
+async function saveJoint(view,show,done) {
+  if (saving) return
+  saving = true
+  try {
+    await group.edit(view,show)
+    if (dialog.open) dialog.close()
+    renderJoint()
+    done?.()
+  } catch (e) {
+    const message = e instanceof DOMException ? 'Не удалось записать правку на устройство.' : e.message
+    if (dialog.open) feedback(dialog,message)
+    else notice(message)
+  } finally { saving = false }
+}
+function review(work) {
+  if (!work?.conflicts || !canEdit()) return
+  const {against,conflicts} = work
+  const replaced = conflicts.includes('program')
+  const heading = key => key === 'name' ? 'Название' : key === 'date' ? 'Дата' : `Сет ${Number(key.slice(3))+1}`
+  const value = (show,key) => {
+    if (key === 'name') return show.name
+    if (key === 'date') return dateLabel(show.date)
+    if (key === 'program') return `${show.name} · ${dateLabel(show.date)}\n${programText(show,false)}`
+    return show.sets[Number(key.slice(3))].map((s,j)=>`${j+1}. ${s.title}`).join('\n')
+  }
+  const option = (key,local) => `<label class="choice">
+    ${replaced ? '' : `<input type="radio" name="${key}" value="${local?'mine':'club'}" required>`}
+    <span><b>${local ? 'На устройстве' : `В группе · №${against.revision} · ${esc(against.author)}`}</b>
+    <span>${esc(value(local ? work.show : against.show,key))}</span></span></label>`
+  const choices = conflicts.map(key => `<fieldset class="variants">
+    <legend>${replaced ? 'Программы' : heading(key)}</legend>${option(key,false)}${option(key,true)}</fieldset>`).join('')
+  sheet(replaced ? 'Программу заменили' : 'Сравните варианты',
+    `<p>${replaced ? 'Эти правки относятся к прежней публикации. Скопируйте свой список перед удалением правок.' :
+    'Выберите один вариант в каждом разделе. Остальные правки объединятся автоматически.'}</p>
+    ${choices}${replaced ? '<button class="key" type="button" id="copyPending">Копировать мой вариант</button>' : ''}`,
+    async form => {
+      if (saving) return
+      saving = true
+      try {
+        await group.resolve(work.id,conflicts.filter(k=>form.get(k)==='mine'))
+        dialog.close()
+        if (page === 'joint') renderJoint()
+        notice(group.state.work ? 'Выбор сохранён на устройстве' : 'Оставлен вариант группы')
+      } catch (e) { feedback(dialog,e.message) }
+      finally { saving = false }
+    },replaced ? 'Удалить мои правки' : 'Применить')
+  if (replaced) $('#copyPending').onclick = async () => {
+    try { await platform.copyText(value(work.show,'program')); feedback(dialog,'Скопировано') }
+    catch { feedback(dialog,'Выделите и скопируйте текст своего варианта.') }
+  }
+}
 function publishPreview() {
   const snapshot = programSnapshot(current())
   const head = group.state.latest
   const base = head?.revision || 0
   const replacing = head && head.show.id !== snapshot.id
   const warning = replacing ? `Вместо «${esc(head.show.name)}» №${base} группа увидит этот концерт.` :
-    head ? `Обновится программа №${base} от ${when(head.published)}.` : 'Программа станет доступна всем участникам клуба.'
+    head ? `Вы замените всю программу №${base} от ${when(head.published)}, включая правки других редакторов. Для совместной работы выберите «Изменить программу» в «Концертах».` : 'Программа станет доступна всем участникам клуба.'
   sheet('Опубликовать группе?',`
     <p>${warning}</p>
     <section class="bulletin preview-program"><h3>${esc(snapshot.name)}</h3>
@@ -708,10 +825,13 @@ function editor() {
   })
   // WebView decides whether scrolling can be cancelled at touchstart.
   // Register before the first touch; ordinary swipes keep their native scroll.
-  if (!past) $('#sets').addEventListener('touchmove', e => {
+  if (!past) preventDragScroll()
+  renderSets()
+}
+function preventDragScroll() {
+  $('#sets').addEventListener('touchmove', e => {
     if (dragging && e.cancelable) e.preventDefault()
   }, {passive:false})
-  renderSets()
 }
 function editSets(sets, done) {
   const c = current()
@@ -723,7 +843,7 @@ function editSets(sets, done) {
 }
 function renderSets(shared) {
   const {sets} = shared || current()
-  const past = !!shared || current().date < day() || !canEdit()
+  const past = shared ? page !== 'joint' || jointView.blocked : current().date < day() || !canEdit()
   if (!shared) $('#copy').disabled = !sets.some(s => s.length)
   if ($('#publish')) {
     $('#publish').disabled = !sets.some(s => s.length)
@@ -733,8 +853,8 @@ function renderSets(shared) {
     <section class="set" data-set="${i}" aria-label="Сет ${i+1}">
       <div class="band">
         <h3>Сет ${i+1}</h3><span>${songsCount(set.length)}</span>
-        ${!past && !set.length && sets.length > 1 ? `<button class="touch removeSet" aria-label="Удалить пустой сет ${i+1}">${icon('close')}</button>` : ''}
-        ${past ? '' : `<button class="touch pickSet" aria-label="Добавить песни в сет ${i+1}">${icon('plus')}</button>`}
+        ${!past && !shared && !set.length && sets.length > 1 ? `<button class="touch removeSet" aria-label="Удалить пустой сет ${i+1}">${icon('close')}</button>` : ''}
+        ${past || shared ? '' : `<button class="touch pickSet" aria-label="Добавить песни в сет ${i+1}">${icon('plus')}</button>`}
       </div>
       ${set.map((song,j) => `<div class="track">
         <${past ? 'div' : 'button'} class="trackName" ${past ? '' : `aria-label="${j+1}. ${esc(song.title)}. Переместить"`}>
@@ -742,7 +862,7 @@ function renderSets(shared) {
           <span class="name">${esc(song.title)}</span>${shared ? '' : dots(song)}
         </${past ? 'div' : 'button'}>
         ${past ? '' : `<button class="grip" aria-label="Перетащить: ${esc(song.title)}">${icon('grip')}</button>`}
-      </div>`).join('') || (past ? '<p class="dropEmpty">В этом сете нет песен</p>' :
+      </div>`).join('') || (past || shared ? '<p class="dropEmpty">В этом сете нет песен</p>' :
         `<button class="dropEmpty pickSet">Перетащите сюда или выберите песни</button>`)}
     </section>`).join('')
   if (past) return
@@ -760,27 +880,32 @@ function renderSets(shared) {
   })
 }
 function move(from, index, to, at) {
-  const {sets} = moveSong(current(), from, index, to, at)
-  editSets(sets, () => {
+  const joint = page === 'joint'
+  if (joint && (to !== from || jointView.blocked)) return
+  const next = moveSong(joint ? jointView.show : current(), from, index, to, at)
+  function done() {
     if (to == null) return
     const row = $$(`[data-set="${to}"] .track`)[at]
     $('.grip',row).focus({preventScroll:true})
     row.scrollIntoView({block:'nearest'})
     row.classList.add('placed')
-  })
+  }
+  if (joint) saveJoint(jointView,next,done)
+  else editSets(next.sets,done)
 }
 function moveMenu(i,j) {
-  const { sets } = current()
+  const joint = page === 'joint'
+  const {sets} = joint ? jointView.show : current()
   sheet(sets[i][j].title, `<p class="hint">Сет ${i+1} · песня ${j+1}</p>
     <div class="actions">
       <button type="button" class="key" id="upOne" ${j===0?'disabled':''}>${icon('up')}Выше</button>
       <button type="button" class="key" id="downOne" ${j+1===sets[i].length?'disabled':''}>${icon('down')}Ниже</button>
     </div>
-    ${sets.length>1 ? `<label>Переместить в другой сет<select id="destination">
+    ${!joint && sets.length>1 ? `<label>Переместить в другой сет<select id="destination">
       ${sets.map((set,n) => n===i ? '' : `<option value="${n}">Сет ${n+1} · ${songsCount(set.length)}</option>`).join('')}
     </select></label>
     <button type="button" id="transfer" class="key brass">Переместить ${icon('arrow')}</button>` : ''}
-    <button type="button" id="remove">${icon('minus')}Убрать из концерта</button>`)
+    ${joint ? '' : `<button type="button" id="remove">${icon('minus')}Убрать из концерта</button>`}`)
   function send(to, at) {
     dialog.close()
     move(i, j, to, at)
@@ -791,7 +916,7 @@ function moveMenu(i,j) {
     const to = Number($('#destination').value)
     send(to, sets[to].length)
   }
-  $('#remove').onclick = () => send(null)
+  if (!joint) $('#remove').onclick = () => send(null)
 }
 function copyProgram(shared) {
   sheet('Копирование', `${shared ? '' : '<label class="toggle"><input type="checkbox" id="withEmoji">С эмодзи</label>'}
@@ -833,7 +958,8 @@ function startDrag(event, row, from, index) {
     ghost.style.top = `${Math.max(box.top, Math.min(box.bottom - bounds.height, bounds.top + pointer - y))}px`
     const inside = Math.max(box.top+2, Math.min(box.bottom-2, pointer))
     const groups = $$('.set', scroll)
-    const section = groups.find(group => group.getBoundingClientRect().bottom + 8 >= inside) || groups.at(-1)
+    const section = page === 'joint' ? groups[from] :
+      groups.find(group => group.getBoundingClientRect().bottom + 8 >= inside) || groups.at(-1)
     const to = Number(section.dataset.set)
     const rows = $$('.track',section).filter(track => track !== row)
     const next = rows.find(track => {
@@ -901,6 +1027,7 @@ function startDrag(event, row, from, index) {
     // Подавляем click, следующий за pointerup, но оставляем короткое нажатие.
     handle.onclick = null
     if (commit && (target.to !== from || target.at !== index)) move(from,index,target.to,target.at)
+    else if (page === 'joint') renderJoint()
     setTimeout(() => { handle.onclick = () => moveMenu(from,index) }, 100)
   }
   const cancel = () => end(false)
@@ -1008,9 +1135,9 @@ function releaseNotes(back) {
   sheet('Что нового', `<section class="bulletin">
     <p class="edition">DO YOU JAZZ? &nbsp; · &nbsp; ${version}</p>
     <h3>${back ? 'Новое в этой версии' : 'Приложение обновилось'}</h3>
-    <p><b>Программа группы.</b> В «Концертах» появилась общая программа. Нажмите «Обновить», чтобы сверить её перед выходом на сцену.</p>
-    <p><b>Для редакторов.</b> В сет-листе нажмите «Опубликовать группе». В клубе одна программа. Ваши правки остаются на устройстве до следующей публикации.</p>
-    <p><b>Без сети.</b> На личном устройстве дождитесь «Доступна без сети». Открытый сет-лист не меняется, пока вы сами не выберете новую редакцию.</p>
+    <p><b>Правки группы.</b> Под общей программой нажмите «Изменить программу». Меняйте название, дату и порядок песен внутри сетов. Доступно редакторам с личным входом.</p>
+    <p><b>Без сети.</b> Правки сохранятся на устройстве и отправятся при возвращении связи. Открытый на сцене лист по-прежнему переключаете вы.</p>
+    <p><b>Два варианта.</b> Если один сет переставили по-разному, нажмите «Сравнить варианты» и выберите порядок.</p>
     </section>
     <button class="key brass" type="button" id="gotIt">${back ? 'За кулисы' : 'К концертам'}</button>`,
     null,null,back)
@@ -1038,7 +1165,7 @@ function backstage() {
     </div>`)
   $('#notes').onclick = () => releaseNotes(backstage)
   if ($('#checkApp')) $('#checkApp').onclick = e => checkVersion(e.currentTarget)
-  $('#clubProfiles').onclick = () => clubPanel(backstage)
+  $('#clubProfiles').onclick = () => clubPanel(backstage,group.hasEdits)
   $('#import').hidden = !canEdit()
   $('#lab').onclick = async e => {
     const button = e.currentTarget
@@ -1079,6 +1206,9 @@ function backstage() {
     }
   }
 }
+dialog.addEventListener('close',() => {
+  if (page === 'joint') renderJoint()
+})
 window.jazzBack = () => {
   if (saving) return true
   if (cancelDrag) { cancelDrag(); return true }
@@ -1097,7 +1227,8 @@ document.addEventListener('click', e => {
 async function openStudio(unsaved) {
   watchSession(() => {
     // A grant change affects the next screen. Revocation still locks immediately.
-    if (page !== 'shared') location.reload()
+    if (page === 'shared') group.refresh()
+    else location.reload()
   })
   try {
     db = await platform.load(version,!personal())
@@ -1109,8 +1240,8 @@ async function openStudio(unsaved) {
     return
   }
   $$('nav [data-page]').forEach(b => b.onclick = () => {
-    if (b.dataset.page === 'home' && (page === 'editor' || page === 'shared')) goHome()
-    else if (b.dataset.page === 'editor' && page === 'shared') return
+    if (b.dataset.page === 'home' && ['editor','shared','joint'].includes(page)) goHome()
+    else if (b.dataset.page === 'editor' && ['joint','shared'].includes(page)) return
     else if (b.dataset.page === 'editor' && !current() && group.state.latest) {
       onStage = group.state.latest
       show('shared')

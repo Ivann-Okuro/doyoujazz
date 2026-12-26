@@ -41,28 +41,43 @@ function openDatabase() {
   })
 }
 
-// Both WebView and the PWA keep this read-only copy outside the editable
-// library record, so neither a tape import nor an export can transfer it.
-export async function programCopy(key, value) {
+// One record per login contains the confirmed copy, local edits and outbox.
+// Read/modify/write in the same transaction, including across browser tabs.
+export async function programCopy(key, change) {
   const db = await openDatabase()
   try {
     return await new Promise((resolve,reject) => {
-      const tx = db.transaction('library',value === undefined ? 'readonly' : 'readwrite')
+      const tx = db.transaction('library',change === undefined ? 'readonly' : 'readwrite')
       const store = tx.objectStore('library')
-      let result
-      if (value === null) store.delete(key)
-      else {
-        const read = store.get(key)
-        read.onsuccess = () => {
-          result = read.result
-          if (value && (!result || value.revision >= result.revision)) {
-            store.put(value,key)
-            result = value
+      // An open 0.0.8 tab can still replace its read-only snapshot on refresh.
+      // Import that copy on first use, but never let it overwrite an outbox.
+      const current = key + ':edits'
+      let result, failure
+      function update(previous) {
+        try {
+          result = change ? change(previous) : previous
+          if (change && result !== previous) {
+            store.put(result,current)
+            store.delete(key)
           }
+        } catch (e) {
+          failure = e
+          tx.abort()
+        }
+      }
+      if (change === null) {
+        store.delete(current)
+        store.delete(key)
+      } else {
+        const read = store.get(current)
+        read.onsuccess = () => {
+          if (read.result !== undefined) return update(read.result)
+          const legacy = store.get(key)
+          legacy.onsuccess = () => update(legacy.result)
         }
       }
       tx.oncomplete = () => resolve(result)
-      tx.onabort = () => reject(tx.error)
+      tx.onabort = () => reject(failure || tx.error)
     })
   } finally { db.close() }
 }
