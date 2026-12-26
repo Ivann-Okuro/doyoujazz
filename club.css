@@ -13,6 +13,7 @@
 .club-page .key{min-height:51px;font-size:.97rem}
 .club-page .club-link{min-height:44px;color:var(--gold)}
 .club-page .proof{font:600 .74rem/1.4 Manrope,sans-serif;letter-spacing:.02em;color:#c0aa90}
+.proof .check-version{display:block;margin:0 auto;color:var(--gold);font-size:.79rem;min-height:40px}
 .club-intro{font:700 1.44rem/1.28 Playfair,Georgia,serif;color:var(--cream)}
 .member-name{display:grid;gap:7px;text-align:left;color:var(--gold);font-size:.88rem}
 .member-name input{color:var(--cream);font-size:1.06rem}
@@ -258,7 +259,9 @@
   .keyrail span::before,.keyrail span::after{width:14px}
 }
 @media(orientation:landscape) and (max-height:499px){
-  .console:has(.manual)>header,.club-page:has(.manual)>.proof{display:none}
+  .console:has(.manual)>header,.club-page:has(.manual)>.proof:not(:has(.check-version)){display:none}
+  .club-page:has(.manual)>.proof:has(.check-version){grid-column:1/-1;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
+  .proof .check-version{margin:0}
   .club-page:has(.manual){display:grid;grid-template-columns:1fr 1.5fr;max-width:860px;align-content:center;align-items:center;padding-top:max(10px,env(safe-area-inset-top))}
   .club-title h1{font-size:min(1.4rem,3.3cqw)}
   .club-title .touch{width:33px}

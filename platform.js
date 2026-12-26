@@ -169,56 +169,104 @@ export async function exportTape(library, share) {
 function activated(worker) {
   return new Promise((resolve, reject) => {
     if (!worker) return reject(new Error())
+    const timer = setTimeout(() => {
+      worker.removeEventListener('statechange',check)
+      reject(new Error())
+    },60000)
     function check() {
       if (worker.state === 'activated') resolve(worker)
       else if (worker.state === 'redundant') reject(new Error())
       else return
+      clearTimeout(timer)
       worker.removeEventListener('statechange', check)
     }
     worker.addEventListener('statechange', check)
     check()
   })
 }
-let registration, changed = false, checking = false
-export function applyUpdate() {
-  if (changed) location.reload()
-  else registration?.waiting?.postMessage('apply-update')
+function ask(worker, message) {
+  return new Promise((resolve,reject) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => { channel.port1.close(); reject(new Error()) },5000)
+    channel.port1.onmessage = e => {
+      clearTimeout(timer)
+      channel.port1.close()
+      resolve(e.data)
+    }
+    worker.postMessage(message, [channel.port2])
+  })
 }
-export async function checkUpdate() {
-  if (!registration || checking || registration.installing || !navigator.onLine) return
-  checking = true
-  try { await registration.update() } catch { /* The active cache remains usable offline. */ }
-  finally { checking = false }
+
+const webRevision = document.querySelector('meta[name=revision]')?.content
+const register = id => navigator.serviceWorker.register(`./sw.js?rev=${id}`,{updateViaCache:'all'})
+let checking, onRelease
+async function inspect(worker) {
+  const release = await ask(await activated(worker),'release')
+  if (worker !== navigator.serviceWorker.controller) return
+  onRelease(release.revision === webRevision ? null : release)
+  return release
+}
+async function checkRelease() {
+  if (!navigator.onLine) throw new Error()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(),12000)
+  try {
+    // A fresh marker also detects a hotfix with the same visible version.
+    const response = await fetch(`./version.json?check=${Date.now()}`,{
+      cache:'no-store',signal:controller.signal
+    })
+    if (!response.ok) throw new Error()
+    const next = await response.json()
+    if (!/^[a-f0-9]{20}$/.test(next.revision)) throw new Error()
+    const worker = navigator.serviceWorker.controller
+    if (worker && (await inspect(worker).catch(() => null))?.revision === next.revision) return
+    // Give each build its own CDN key. Only the installed worker can confirm readiness.
+    const reg = await register(next.revision)
+    const release = await inspect(reg.installing || reg.waiting || reg.active)
+    if (release?.revision !== next.revision) throw new Error()
+  } finally { clearTimeout(timer) }
+}
+const daily = 24*60*60*1000
+const lastCheckKey = `JazzUpdate:${new URL('.',location.href).pathname}`
+let lastCheck = 0, nextCheck
+function reserveCheck(manual) {
+  if (!navigator.onLine || document.hidden) return false
+  const now = Date.now()
+  try { lastCheck = Number(localStorage.getItem(lastCheckKey)) || lastCheck } catch { /* memory only */ }
+  const due = manual || now < lastCheck || now-lastCheck >= daily
+  if (due) {
+    lastCheck = now
+    try { localStorage.setItem(lastCheckKey,String(now)) } catch { /* memory only */ }
+  }
+  // One deadline for a continuously open window. Never wake a hidden page.
+  clearTimeout(nextCheck)
+  nextCheck = setTimeout(() => checkUpdate().catch(() => {}),lastCheck + daily - now)
+  return due
+}
+export function checkUpdate(manual = false) {
+  if (checking) return checking
+  if (native || !navigator.onLine || !('serviceWorker' in navigator)) return Promise.reject(new Error())
+  // Serialize only the timestamp reservation, never the network request.
+  const reserve = () => reserveCheck(manual)
+  const slot = navigator.locks ? navigator.locks.request(lastCheckKey,reserve) : Promise.resolve(reserve())
+  checking = slot.then(due => { if (due) return checkRelease() }).finally(() => { checking = null })
+  return checking
 }
 export async function prepareOffline(ready) {
   if (native) return true
   if (!('serviceWorker' in navigator)) return false
   navigator.storage?.persist?.().catch(() => {})
+  onRelease = ready
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(nextCheck) })
   const sw = navigator.serviceWorker
-  let controller = sw.controller
   sw.addEventListener('controllerchange', () => {
-    if (controller && sw.controller !== controller) {
-      changed = true
-      ready()
-    }
-    controller = sw.controller
+    if (sw.controller) inspect(sw.controller).catch(() => {})
   })
-  const reg = registration = await sw.register('./sw.js', {updateViaCache:'none'})
-  function watch() {
-    const worker = reg.installing
-    worker?.addEventListener('statechange', () => {
-      if (worker.state === 'installed' && reg.active) ready()
-    })
-  }
-  reg.addEventListener('updatefound', watch)
-  watch()
-  if (reg.waiting && reg.active) ready()
-  else if (controller) checkUpdate()
-  // Safari may still be activating. If install fails, ready would never resolve.
-  const active = await activated(reg.active || reg.waiting || reg.installing)
-  return new Promise(resolve => {
-    const channel = new MessageChannel()
-    channel.port1.onmessage = e => { channel.port1.close(); resolve(e.data) }
-    active.postMessage('check-offline', [channel.port2])
-  })
+  const scope = new URL('.',location.href).href
+  let registration = await sw.getRegistration(scope)
+  if (!registration?.active || registration.scope !== scope)
+    registration = await register(webRevision)
+  const active = await activated(registration.active || registration.waiting || registration.installing)
+  if (sw.controller) inspect(sw.controller).catch(() => {})
+  return ask(active,'check-offline')
 }

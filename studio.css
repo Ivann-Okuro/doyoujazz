@@ -315,8 +315,6 @@ form>button:not(.key){color:var(--gold)}
 }
 form .toggle{display:flex;align-items:center;gap:12px}
 textarea{user-select:text;resize:vertical;line-height:1.5}
-.update{display:none}
-[data-update=ready] .update{display:block}
 .offline-note{display:grid;gap:7px;border-top:1px solid #aa805555;padding-top:12px}
 #offline{color:var(--gold);font-size:.9rem}
 .cassette{background:var(--dark-key);border:1px solid #af8f5e;box-shadow:0 4px 6px #0009,inset 0 0 0 3px #241c18;

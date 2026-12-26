@@ -10,13 +10,13 @@ const button = (id,label,brass = false) => `<button class="key${brass ? ' brass'
 const link = (id,label) => `<button id="${id}" type="button" class="club-link">${label}</button>`
 const tag = title => `<p class="filigree">${title}</p>`
 const version = document.querySelector('meta[name=version]').content
-const footer = `<p class="proof">${version} &nbsp; · &nbsp; Закрытый клуб</p>`
+const footer = `<div class="proof">${version} &nbsp; · &nbsp; Закрытый клуб</div>`
 const status = '<p id="clubMessage" role="status" aria-live="polite"></p>'
 const field = (value = '') => `<label class="member-name">Имя<input id="memberName" maxlength="24" placeholder="Имя музыканта" value="${value}" autocomplete="off"></label>`
 const backArrow = '<svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>'
 const undoArrow = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 2.5 9.5 8 15M3 9.5h12.5a5.25 5.25 0 0 1 0 10.5H10"/></svg>'
 const hintTitles = ['В траве сидел кузнечик','Во поле берёза стояла','Хэппи бёздей','Маленькой ёлочке холодно зимой']
-let sheet, openStudio, esc, previous, keys, busy = false
+let sheet, openStudio, esc, previous, keys, checkVersion, tryUpdate, busy = false
 let current
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -67,12 +67,26 @@ function showCard(name,code) {
 }
 
 export async function enterClub(app) {
-  ;({sheet,openStudio,esc} = app)
+  ;({sheet,openStudio,esc,checkVersion,tryUpdate} = app)
   layout(`${tag('Закрытый клуб')}<p class="hint">Открываем клуб…</p>`)
   const saved = await restore()
   if (saved) return admit(saved.member)
   preloadKeys().catch(() => {})
   await landing()
+}
+export function idleEntry() {
+  return !busy && !!find('refresh') && !find('anotherTicket')?.disabled &&
+    find('member')?.getAttribute('aria-expanded') !== 'true' && !find('clearNotes')?.matches(':enabled')
+}
+function versionButton() {
+  if (native) return
+  const el = document.createElement('button')
+  el.type = 'button'
+  el.className = 'check-version'
+  el.textContent = 'Проверить обновления'
+  el.onclick = () => checkVersion(el)
+  stage.querySelector('.proof').append(el)
+  tryUpdate()
 }
 function admit(member) {
   current = member
@@ -100,6 +114,7 @@ async function landing() {
   } catch (e) {
     layout(`${tag('Закрытый клуб')}<p class="hint">${esc(e.message)}</p>${button('refresh','Повторить',true)}`)
     action('refresh',landing)
+    versionButton()
   }
 }
 function codeEntry(back,profile,remember) {
@@ -188,7 +203,10 @@ function musicianList(members,member,choose) {
     if (open) {
       trigger.focus({preventScroll:true})
       point(members.indexOf(member))
-    } else trigger.removeAttribute('aria-activedescendant')
+    } else {
+      trigger.removeAttribute('aria-activedescendant')
+      tryUpdate()
+    }
   }
   function select(i) {
     toggle(false)
@@ -278,6 +296,7 @@ function piano(member,members,back,remember = native || navigator.standalone || 
     const undo = find('undoNote')
     if (undo) undo.disabled = !n
     if (find('clearNotes')) find('clearNotes').disabled = !n
+    if (!n && members.length) tryUpdate()
   }
   function record(i) {
     if (busy || playing || mode === 'pending' || find('member')?.getAttribute('aria-expanded') === 'true') return false
@@ -394,6 +413,7 @@ function piano(member,members,back,remember = native || navigator.standalone || 
     }
   }
   draw()
+  if (members.length) versionButton()
 }
 
 function souvenir(member,original) {

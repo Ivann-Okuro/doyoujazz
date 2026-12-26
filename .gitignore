@@ -7,6 +7,7 @@
 !/manifest.webmanifest
 !/credits.txt
 !/sw.js
+!/version.json
 !/studio.js
 !/library.js
 !/effects.js

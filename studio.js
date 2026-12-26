@@ -4,7 +4,7 @@ import {
 } from './library.js'
 import * as platform from './platform.js'
 import {colorWheel, depart} from './effects.js'
-import {enterClub,clubBack,clubPanel} from './club.js'
+import {enterClub,clubBack,clubPanel,idleEntry} from './club.js'
 import {canEdit,personal} from './session.js'
 
 const $ = (q, area = document) => area.querySelector(q)
@@ -793,23 +793,59 @@ function tape(data) {
     </section><div class="reels"><i></i><span>DO YOU JAZZ? &nbsp;●&nbsp; ${version}</span><i></i></div></div>`
 }
 let offline = 'Подготовка к работе без сети…'
-let lab, updateTimer
+let lab, updateTimer, available, offered
+function updateSafe() {
+  return !document.hidden && !saving && !dragging && !lab?.busy() && !$('dialog[open]') &&
+    (db ? page === 'home' && $('#cards')?.scrollTop === 0 : idleEntry())
+}
+function offerUpdate(back) {
+  offered = available.revision
+  const message = available.version === version ? 'Готово исправление для этой версии.' :
+    `Сейчас у вас ${esc(version)}. Новая версия уже загружена.`
+  sheet(`Доступна ${available.version}`,`<p>${message}</p>
+    <p class="hint">Обновится только это окно. Библиотека останется на месте.${db && !personal() ? ' После обновления потребуется снова войти.' : ''}</p>
+    <div class="actions"><button type="button" class="key" id="laterUpdate">Позже</button>
+    <button type="button" class="key brass" id="installUpdate">Обновить</button></div>`,null,null,back)
+  $('#laterUpdate').onclick = () => $('.dismiss',dialog).click()
+  $('#installUpdate').onclick = () => location.reload()
+}
 function tryUpdate() {
-  if (document.body.dataset.update !== 'ready') return
+  if (!available || offered === available.revision) return
   clearTimeout(updateTimer)
   updateTimer = setTimeout(() => {
-    if (!db || document.hidden || saving || dragging || page !== 'home' ||
-        $('dialog[open]') || lab?.busy() || $('#cards')?.scrollTop > 0) return
-    platform.applyUpdate()
-  }, 400)
+    if (available && offered !== available.revision && updateSafe()) offerUpdate()
+  }, 1800)
 }
-function updateReady() {
-  document.body.dataset.update = 'ready'
+function updateReady(release) {
+  available = release
+  const button = $('#checkApp') || $('.check-version')
+  if (button && !button.disabled) button.textContent = release ? 'Обновить приложение' : 'Проверить обновления'
   tryUpdate()
+}
+async function checkVersion(button) {
+  if (!('serviceWorker' in navigator)) return notice('В этом браузере обновления недоступны')
+  const inMenu = button.id === 'checkApp'
+  const report = text => inMenu ? feedback(dialog,text) : notice(text)
+  if (lab?.busy()) return report('Сначала остановите воспроизведение и таймер.')
+  if (!db && !idleEntry()) return report('Сначала завершите или сбросьте ввод пароля.')
+  button.disabled = true
+  button.textContent = 'Проверяем…'
+  try {
+    if (!available) await platform.checkUpdate(true)
+    if (!button.isConnected || (inMenu && !dialog.open)) return
+    if (!available) return report(`Установлена последняя версия · ${version}`)
+    if (inMenu || updateSafe()) offerUpdate(inMenu ? backstage : null)
+    else report('Обновление загружено. Завершите начатое действие.')
+  } catch {
+    if (button.isConnected) report('Не удалось проверить обновления. Проверьте интернет и повторите.')
+  } finally {
+    button.disabled = false
+    button.textContent = available ? 'Обновить приложение' : 'Проверить обновления'
+  }
 }
 function resume() {
   if (document.hidden || platform.native) return
-  platform.checkUpdate()
+  if (navigator.onLine && 'serviceWorker' in navigator) platform.checkUpdate().catch(() => {})
   tryUpdate()
 }
 document.addEventListener('visibilitychange',resume)
@@ -835,13 +871,15 @@ async function cacheApp() {
     updateStatus('Не удалось проверить офлайн-версию. Откройте приложение при подключении к интернету.')
   } finally {
     navigator.serviceWorker?.removeEventListener('message', progress)
+    resume()
   }
 }
 function releaseNotes(back) {
   sheet('Что нового', `<section class="bulletin">
     <p class="edition">DO YOU JAZZ? &nbsp; · &nbsp; ${version}</p>
     <h3>${back ? 'Новое в этой версии' : 'Приложение обновилось'}</h3>
-    <p><b>Закрытый клуб.</b> Теперь ваш музыкальный пароль подходит на телефоне и компьютере. Билет нужен только для активации или восстановления.</p>
+    ${platform.native ? '' : '<p><b>Обновления сайта.</b> Проверяем раз в сутки. Когда новая версия загрузится, выберите «Обновить» или «Позже». Проверить вручную можно на входе или под вывеской.</p>'}
+    <p><b>Закрытый клуб.</b> Ваш музыкальный пароль подходит на телефоне и компьютере. Билет нужен только для активации или восстановления.</p>
     <p><b>Участники и выход.</b> Под вывеской можно управлять билетами, правами и сеансами.</p>
     <p><b>Библиотека.</b> Концерты и репертуар по-прежнему хранятся на этом устройстве. Обмен программами будет следующим этапом.</p>
     </section>
@@ -863,13 +901,14 @@ function backstage() {
       <p id="offline" role="status">${esc(offline)}</p>
       <p class="hint">Изменения хранятся только здесь. Для переноса на другой телефон сохраните мастер-копию.</p>
       ${!standalone ? '<p class="hint">На iPhone: в Safari нажмите «Поделиться» → «На экран Домой». Для работы запустите приложение с иконки, пока есть интернет.</p>' : ''}
-      <p class="hint update">Обновление готово. Вернитесь к началу списка концертов или закройте все окна приложения и откройте его снова.</p>
+      <button class="key" type="button" id="checkApp">${available ? 'Обновить приложение' : 'Проверить обновления'}</button>
     </section>`}
     <div class="actions">
       <button type="button" class="key" id="notes">Что нового</button>
       <button type="button" class="key" id="lab">Временные тесты</button>
     </div>`)
   $('#notes').onclick = () => releaseNotes(backstage)
+  if ($('#checkApp')) $('#checkApp').onclick = e => checkVersion(e.currentTarget)
   $('#clubProfiles').onclick = () => clubPanel(backstage)
   $('#import').hidden = !canEdit()
   $('#lab').onclick = async e => {
@@ -947,7 +986,7 @@ async function openStudio(unsaved) {
   if (platform.upgraded) releaseNotes()
 }
 cacheApp()
-enterClub({sheet,openStudio,esc}).catch(() => {
+enterClub({sheet,openStudio,esc,checkVersion,tryUpdate}).catch(() => {
   stage.innerHTML = `<div class="empty"><h2>Не удалось открыть клуб</h2>
     <p>Проверьте доступ к памяти устройства. Библиотека не заменена.</p>
     <button class="key brass">Повторить</button></div>`
