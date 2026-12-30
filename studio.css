@@ -239,7 +239,38 @@ button.key{padding:0 .92rem;flex:none;border:1px solid #1d1109}
 #program .band{min-height:42px}
 #publish{width:100%;color:var(--gold);margin:3px 0}
 .preview-program div{white-space:pre-wrap;line-height:1.65}
-#joint,#compare,#finishJoint{width:100%;margin:9px 0 3px}
+#joint,#compare,#finishJoint,#discuss,#journal{width:100%;margin:9px 0 3px}
+#journal{color:var(--gold)}
+.review-options,.review-option,.journal-body{display:grid;gap:11px;grid-template-columns:minmax(0,1fr)}
+.review-options{gap:20px}
+.review-option .actions{margin:0}
+.review-option .actions .key{min-width:0;padding:6px;line-height:1.35}
+.voters,.review-message{line-height:1.55;font-size:.875rem;color:var(--gold)}
+.full-list{white-space:pre-wrap;user-select:text;-webkit-user-select:text}
+.journal-item{border-block-start:1px solid #d3ad7555}
+.journal-body{padding:0 0 16px}
+.journal-item summary,.review-origin summary{
+  cursor:pointer;min-height:44px;line-height:1.45;padding:10px 0;color:var(--gold)
+}
+.journal-item summary small{display:block;margin-top:3px}
+.diff-meta{line-height:1.55}
+.diff-meta b{display:block;font:600 .94rem Oswald,sans-serif;letter-spacing:.05em;color:var(--gold)}
+.diff-meta span{color:#cfbfa9}
+.diff-meta strong{font-weight:800}
+.set.changes{margin:0}
+.changes .band{min-height:40px;padding:6px 12px}
+.changes .band h3{font-size:1rem;line-height:1.4}
+.review-option:nth-child(even) .changes{--trim:#245453}
+.change-row{
+  display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:6px;align-items:center;
+  border-bottom:1px solid #45270836;min-height:40px;padding:5px 9px 5px 0;font-size:.91rem
+}
+.change-row span:first-child{font:600 .96rem Oswald,sans-serif;text-align:center;color:#735034}
+.change-row.moved{background:#13776b28;box-shadow:inset 4px 0 #14615a;font-weight:800}
+.change-row.moved span:first-child{color:#134944}
+.change-row b{border-radius:4px;background:#194f4b;color:#fff3d6;padding:3px 6px;white-space:nowrap;font-size:.84rem}
+.only-diff .compared .change-row:not(.moved),form:not(.only-diff) .unchanged{display:none}
+.unchanged{padding:10px;font-size:.875rem}
 #editProgress{font-size:.88rem;color:var(--gold);line-height:1.4}
 .joint-hint{color:var(--muted);font-size:.8rem;line-height:1.45;margin:7px 0 14px}
 .variants{display:grid;gap:9px;margin:0;min-width:0;border:0;padding:0}

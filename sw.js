@@ -1,6 +1,6 @@
 // These are filled from the final site by assemblePwa, including locally hosted fonts and artwork.
 const prefix = `do-you-jazz:${self.registration.scope}:`
-const release = {revision:'4cf87bb43a99d65e75f5',version:'0.0.9'}
+const release = {revision:'b7269ba29e421afb47d4',version:'0.0.9-alfa'}
 const cacheName = prefix + release.revision
 const files = {
   'assets/OFL-lobster.txt': '73e006e6fc23df5f07e0976d78d49c94aece9ce90cdb2522279a6d79eaa7bbd3',
@@ -47,18 +47,19 @@ const files = {
   'club.css': '640352cc5e91e372c431831bcf20d118c19de6df2bb995dc6212b5a61fcf8537',
   'club.js': 'be5840395bb2fb64f3b63bdc31d140dff432715da8b0208f49fad113f91ba317',
   'credits.txt': '041715419bbcdf8b0b1bbf2b1a3187a3fa801b79335a0f82a225130d653a597e',
-  'edits.js': 'f824795f8ce3b0cdca43d4b022811aa940e6bab7811c1aa8234c3ff7e2802034',
+  'edits.js': 'c621f53bfce5418b6bc552f9480bc4030d68f62276d6a5b72a6beabfd1222d17',
   'effects.js': 'b3f735137c6fc88f865887438c568019baf653b31de186ecc6b730a04be68825',
-  'index.html': '42596742dd9d8406c46d494a6618c796cc949d3b13e891ac1e7e71d3c17da7d3',
+  'index.html': '4b4aa77566da28b44f65dbe2141326ba8d43b33c585600ff97bf92d237a1648d',
   'lab.js': '523589c123519d109159eb7b18e95c4fa8c3e968f4ef6887d69fbca4f2f10d0d',
   'library.js': 'd4b94dcbe4441d06990738dff7d6643db8191e88c500a5905e56d88accb45d95',
   'manifest.webmanifest': 'bff87824f6dc77dfb7c8d59640cc5a278ed80de8e290a4f505cbd94ac855d9cf',
   'membership.js': '2376014d8e80ed56e5625418befd40e4a43485e2cf2418796141df81790f3a33',
-  'platform.js': 'e2819c2e424babc8f0a7e1746e7146a986f4d2c9bef411901e1ba01bd4979f14',
-  'program.js': 'cc5afd0720af1585ba2bba90a1826d414dbf55acf8b0ad81cd46c96bfb848fb4',
-  'session.js': 'ad644126cce362ef3e5813a10bdebb8c83f02b093d25c39e347eac076aa704eb',
-  'studio.css': '502221ebba201cd1a999efb6d4e86c9604ba4ea6b8d46092aa2c4e6ec34f44e7',
-  'studio.js': '0bf3dafd97fb5982aa54eb36b235b75d9dd614cecf91835c346e4f1ecf193cf0',
+  'platform.js': '3c2d1bdd23adf877d4cc5b461526d237cde6450624fdd7a26666b5cc1dc52144',
+  'program.js': '41ea2608649c79c40eb8bbf29f7b6629bf8695897c4e4a7d97d63a3d3ebede70',
+  'reviews.js': '4506c24e7224bec739ca18d28b40071626672b3529a70af2630ea5298414cf40',
+  'session.js': '5f57e1e9860f649259e595a9deeb3bfff286b8d6d7289406548aa7b932e5e235',
+  'studio.css': 'df316fddf612789be023570f112d25623cdf54a81e1da050d200a8489a8c7f2f',
+  'studio.js': '760b720077d6d6b7f1d93b1d516a5bdfbc3cb29fa3eb3b3c6c627837112fdac2',
   'upright.js': '4e7290f2b2460ad5050c4d42ebd3fdc8abaf8da164e948bdf4e47a66b0ca3542'
 }
 const urls = new Map(Object.entries(files).map(([path,sha]) => [new URL(path, self.registration.scope).href,sha]))

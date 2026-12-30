@@ -15,12 +15,15 @@ const errors = {
   program:'Проверьте название, дату и песни. До 64 сетов и 256 песен без повторов.',
   tooLarge:'Программа слишком большая. Сократите список и повторите.',
   conflict:'В клубе уже другая редакция. Сверьте её с черновиком перед новой публикацией.',
+  stale:'Участники уже обновили выбор. Сверьте варианты ещё раз.',
+  review:'Сначала согласуйте варианты в «Программе группы».',
   offline:'Нет связи с клубом. Проверьте интернет и повторите попытку.'
 }
 let session, checking, closing = false, lastActive = Date.now(), checkedActivity = 0
 export const personal = () => !!session?.personal
 export const canEdit = () => personal() && !!session.member.canEdit && !closing
 export const active = () => !!session && !closing
+export const memberId = () => session?.member.id
 export const receipt = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),
   v => v.toString(16).padStart(2,'0')).join('')
 
@@ -119,7 +122,7 @@ export async function restore() {
   }
   return session
 }
-export function watchSession(rightsChanged) {
+export function watchSession(rightsChanged,activityChanged) {
   const idle = () => !personal() && Date.now()-lastActive >= 30*60_000
   function touch() {
     if (closing) return
@@ -133,14 +136,14 @@ export function watchSession(rightsChanged) {
     checking = true
     try {
       const activity = lastActive
-      const {member} = await request('me',{active:activity > checkedActivity})
+      const {member,activity:clubActivity} = await request('me',{active:activity > checkedActivity,collab:true})
       checkedActivity = activity
       if (closing) return
       if (member.canEdit !== session.member.canEdit || member.canInvite !== session.member.canInvite) {
         Object.assign(session.member,member)
         if (personal()) await save(session)
         rightsChanged()
-      }
+      } else if (clubActivity) activityChanged(clubActivity)
     } catch { /* Only an explicit revocation closes a personal session. */ }
     finally { checking = false }
   }

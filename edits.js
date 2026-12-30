@@ -19,17 +19,20 @@ export function draft(base,original,show,sent = null) {
 // local changes may be made, even a move back to the original position.
 export function sending(work) {
   if (!work || work.sent || work.conflicts) return work
-  const {id,base,show,changes} = work
-  return {...work,sent:{operation:id,base,showId:show.id,changes,show}}
+  const {id,base,show,changes,confirmedOwn} = work
+  const sent = {operation:id,base,showId:show.id,changes,show}
+  if (confirmedOwn!==undefined) sent.confirmedOwn = confirmedOwn
+  return {...work,sent}
 }
 
 export function acknowledged(work,operation,reply) {
   if (!work || work.sent?.operation !== operation) return work
+  if (reply.waiting) return {...work,waiting:true}
   if (reply.conflicts) {
     // A rejected request wrote nothing. If edited in flight, try the combined
     // intent first, against the same baseline, before showing a conflict.
     if (work.id !== operation) return draft(work.base,work.original,work.show)
-    return {...work,sent:null,conflicts:reply.conflicts,
+    return {...work,sent:null,conflicts:reply.conflicts,own:!!reply.activity,unknownAuthor:reply.unknownAuthor,
       against:{revision:reply.revision,show:reply.show,author:reply.author}}
   }
   if (!Number.isSafeInteger(reply.applied) || reply.applied < work.base || reply.applied > reply.revision)
@@ -38,7 +41,11 @@ export function acknowledged(work,operation,reply) {
   // Only replay what the user changed *after* the acknowledged edit. Using
   // the full latest server head as a base would overwrite concurrent edits.
   const tail = draft(reply.applied,work.sent.show,work.show)
-  return tail && compare(tail,reply)
+  const next = tail && compare(tail,reply)
+  // A concurrent tail needs to reach the shared review, not just this device.
+  if (reply.activity && next?.conflicts && !next.conflicts.includes('program'))
+    return draft(work.base,work.sent.show,work.show)
+  return next
 }
 
 // A receipt only covers the frozen request. Other fields might have changed
@@ -59,6 +66,18 @@ export function compare(work,{revision,baseline,show,author}) {
 export function resolved(work,mine) {
   if (work.conflicts.includes('program')) return null
   const {revision,show} = work.against
+  if (work.own) {
+    const local = {...work.show,sets:work.show.sets.slice()}
+    for (const key of work.conflicts) {
+      if (mine.includes(key)) continue
+      if (key.startsWith('set')) {
+        const i = Number(key.slice(3))
+        local.sets[i] = work.original.sets[i]
+      } else local[key] = work.original[key]
+    }
+    const next = draft(work.base,work.original,local)
+    return next && {...next,confirmedOwn:revision}
+  }
   const merged = {...show,sets:show.sets.slice()}
   for (const key of Object.keys(work.changes)) {
     if (work.conflicts.includes(key) && !mine.includes(key)) continue

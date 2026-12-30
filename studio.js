@@ -7,6 +7,7 @@ import {colorWheel, depart} from './effects.js'
 import {enterClub,clubBack,clubPanel,idleEntry} from './club.js'
 import {canEdit,personal,watchSession} from './session.js'
 import {clubProgram} from './program.js'
+import {reviewSheets} from './reviews.js'
 
 const $ = (q, area = document) => area.querySelector(q)
 const $$ = (q, area = document) => Array.from(area.querySelectorAll(q))
@@ -186,18 +187,43 @@ function renderTickets() {
 }
 const stamp = new Intl.DateTimeFormat('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
 const when = date => stamp.format(new Date(date))
+const reviews = reviewSheets({group,sheet,esc,when,dateLabel,feedback,notice,dialog,copyText:platform.copyText,
+  stageVariant(head,showing,author) {
+    dialog.close()
+    onStage = {...head,show:showing,variant:author}
+    show('shared')
+  }
+})
 function refreshButton() {
   return `<button type="button" id="refreshProgram" aria-label="Обновить программу группы">${icon('sync')}Обновить</button>`
 }
 function jointButton() {
-  return '<button type="button" class="key" id="joint" hidden></button>'
+  return `${reviewButtons()}<button type="button" class="key" id="joint" hidden></button>`
+}
+function reviewButtons() {
+  return `<button type="button" class="key brass" id="discuss" hidden></button>
+    <button type="button" class="key" id="journal" hidden></button>`
 }
 function renderGroup() {
-  const {latest,checked,saved,busy,error,work} = group.state
+  const {latest,checked,saved,busy,error,work,seen} = group.state
+  const pending = Object.keys(latest?.reviews || {}).length
+  const check = $('#modal[open] #checkReview')
+  if (check && Number(check.dataset.activity)!==latest?.activity)
+    check.textContent = 'Есть изменения · обновить'
+  if ($('#discuss')) {
+    $('#discuss').hidden = !pending
+    $('#discuss').textContent = pending>1 ? `Нужно согласовать · ${pending}` : 'Нужно согласовать · 2 варианта'
+    $('#discuss').onclick = () => reviews.discuss()
+    $('#journal').hidden = !latest?.history?.length
+    const unread = latest && latest.revision>seen
+    $('#journal').textContent = 'Что изменилось' + (unread ? (seen ? ` · +${latest.revision-seen}` : ' · новое') : '')
+    $('#journal').onclick = () => reviews.journal()
+  }
   const conflict = work?.conflicts
   const joint = $('#joint')
   if (joint) {
-    joint.hidden = !canEdit() || !latest || (!saved && !work) || (page === 'shared' && onStage.revision !== latest.revision)
+    joint.hidden = !canEdit() || !latest || (!saved && !work) ||
+      (page === 'shared' && (onStage.variant || onStage.revision !== latest.revision))
     joint.classList.toggle('brass',!!conflict)
     joint.textContent = conflict ? 'Сравнить варианты' : work ? 'Мои правки' : 'Изменить программу'
     joint.onclick = () => conflict ? review(work) : show('joint')
@@ -225,7 +251,8 @@ function renderGroup() {
       page === 'shared' && latest.revision !== onStage.revision ? `№${latest.revision} доступна без сети` : 'Доступна без сети'
     const last = checked ? `Сверено ${when(checked)}` : ''
     const progress = !work ? '' : !canEdit() ? 'Правки ожидают права на запись' :
-      conflict ? 'Нужен выбор редактора' : busy ? 'Отправляем правки…' : 'Правки ждут отправки'
+      conflict ? 'Нужен выбор редактора' : work.waiting ? 'Мои правки ждут согласования' :
+      busy ? 'Отправляем правки…' : 'Правки ждут отправки'
     status.textContent = [progress,busy && progress ? '' : sync,
       page === 'shared' && sync ? '' : last,local].filter(Boolean).join(' · ')
   }
@@ -248,7 +275,7 @@ function renderGroup() {
     (busy ? 'Получаем программу…' : 'Для первой загрузки нужна связь с клубом.') :
     canEdit() ? 'Откройте сет-лист концерта и нажмите «Опубликовать группе».' : 'Программу ещё не опубликовали.'
   if ($('#openNew')) {
-    const newer = latest && latest.revision > onStage.revision
+    const newer = latest && (onStage.variant || latest.revision > onStage.revision)
     $('#openNew').hidden = !newer
     $('#refreshProgram').hidden = !!newer
     if (newer) $('#openNew').textContent = `Открыть №${latest.revision}`
@@ -256,16 +283,16 @@ function renderGroup() {
   if (page === 'joint') renderJoint()
 }
 function sharedProgram() {
-  const {show:c,revision,author,published} = onStage
+  const {show:c,revision,author,published,variant} = onStage
   stage.innerHTML = `<div class="bar concert">
     <button class="touch" id="goBack" aria-label="К концертам">${icon('back')}</button>
     <div><small>${dateLabel(c.date)}</small><h2>${esc(c.name)}</h2></div>
     <button class="touch" id="copyShared" aria-label="Копировать сет-лист">${icon('copy')}</button>
     </div>
-    <div class="group-label stage-edition"><b>Для группы · №${revision}</b>${refreshButton()}
+    <div class="group-label stage-edition"><b>${variant?'Вариант':'Для группы · №'+revision}</b>${refreshButton()}
       <button id="openNew" type="button" class="key brass" hidden></button></div>
     <div id="program" class="scroll">
-      <p class="byline">${esc(author)} · ${when(published)}</p>
+      <p class="byline">${variant ? `Вариант · ${esc(variant)} · на основе №${revision}` : `${esc(author)} · ${when(published)}`}</p>
       <p class="group-status" role="status"></p>
       <div id="sets"></div>
       ${jointButton()}
@@ -290,6 +317,7 @@ function jointEditor() {
     <div id="program" class="scroll">
       <p id="editProgress" role="status"></p>
       <button type="button" class="key brass" id="compare" hidden>Сравнить варианты</button>
+      ${reviewButtons()}
       <p class="joint-hint">Карандаш — название и дата. Меняйте порядок внутри сета. При наличии сети правки отправятся автоматически.</p>
       <div id="sets"></div>
       <button class="key brass" id="finishJoint">${icon('check')}Готово</button>
@@ -307,18 +335,19 @@ function jointEditor() {
 }
 function renderJoint() {
   const {latest,work,busy,error} = group.state
-  const blocked = !!work?.conflicts || !canEdit()
+  const blocked = !!work?.conflicts || !!work?.waiting || !canEdit()
   $('#compare').hidden = !work?.conflicts || !canEdit()
-  $('#renameJoint').disabled = blocked
+  $('#renameJoint').disabled = blocked || !!(latest.reviews?.name && latest.reviews?.date)
   $('#editProgress').textContent = !canEdit() ? 'Только чтение' :
     work?.conflicts ? 'Есть разные варианты. Обе версии сохранены.' :
+    work?.waiting ? 'Мой вариант сохранён здесь. Отправим после согласования при следующем обмене.' :
     work ? !navigator.onLine ? 'Сохранено на устройстве · ждём сеть' :
       busy ? 'Отправляем правки…' : error || 'Сохранено на устройстве · ждём отправки' :
     error || `${navigator.onLine ? 'В группе' : 'Нет сети · копия'} · №${latest.revision}`
   if (dragging || dialog.open) return
   if (jointView && jointView.revision === latest.revision && jointView.id === work?.id &&
-      jointView.blocked === blocked) return
-  jointView = {revision:latest.revision,id:work?.id,show:work?.show || latest.show,blocked}
+      jointView.blocked === blocked && jointView.activity === latest.activity) return
+  jointView = {revision:latest.revision,id:work?.id,show:work?.show || latest.show,blocked,activity:latest.activity}
   $('.concert h2').textContent = jointView.show.name
   $('.concert small').textContent = dateLabel(jointView.show.date)
   renderSets(jointView.show)
@@ -354,8 +383,9 @@ function review(work) {
     <span>${esc(value(local ? work.show : against.show,key))}</span></span></label>`
   const choices = conflicts.map(key => `<fieldset class="variants">
     <legend>${replaced ? 'Программы' : heading(key)}</legend>${option(key,false)}${option(key,true)}</fieldset>`).join('')
-  sheet(replaced ? 'Программу заменили' : 'Сравните варианты',
-    `<p>${replaced ? 'Эти правки относятся к прежней публикации. Скопируйте свой список перед удалением правок.' :
+  sheet(work.unknownAuthor ? 'Неизвестен автор' : replaced ? 'Программу заменили' : 'Сравните варианты',
+    `<p>${work.unknownAuthor ? 'По старым данным нельзя определить второго автора. Скопируйте свой список и сверьте его с группой.' :
+    replaced ? 'Эти правки относятся к прежней публикации. Скопируйте свой список перед удалением правок.' :
     'Выберите один вариант в каждом разделе. Остальные правки объединятся автоматически.'}</p>
     ${choices}${replaced ? '<button class="key" type="button" id="copyPending">Копировать мой вариант</button>' : ''}`,
     async form => {
@@ -849,24 +879,28 @@ function renderSets(shared) {
     $('#publish').disabled = !sets.some(s => s.length)
     renderGroup()
   }
-  $('#sets').innerHTML = sets.map((set, i) => `
+  $('#sets').innerHTML = sets.map((set, i) => {
+    const disputed = page==='joint' && !!group.state.latest.reviews?.['set'+i]
+    const locked = past || disputed
+    return `
     <section class="set" data-set="${i}" aria-label="Сет ${i+1}">
       <div class="band">
-        <h3>Сет ${i+1}</h3><span>${songsCount(set.length)}</span>
+        <h3>Сет ${i+1}</h3><span>${disputed?'На согласовании':songsCount(set.length)}</span>
         ${!past && !shared && !set.length && sets.length > 1 ? `<button class="touch removeSet" aria-label="Удалить пустой сет ${i+1}">${icon('close')}</button>` : ''}
         ${past || shared ? '' : `<button class="touch pickSet" aria-label="Добавить песни в сет ${i+1}">${icon('plus')}</button>`}
       </div>
       ${set.map((song,j) => `<div class="track">
-        <${past ? 'div' : 'button'} class="trackName" ${past ? '' : `aria-label="${j+1}. ${esc(song.title)}. Переместить"`}>
+        <${locked ? 'div' : 'button'} class="trackName" ${locked ? '' : `aria-label="${j+1}. ${esc(song.title)}. Переместить"`}>
           <span class="num">${String(j+1).padStart(2,'0')}</span>
           <span class="name">${esc(song.title)}</span>${shared ? '' : dots(song)}
-        </${past ? 'div' : 'button'}>
-        ${past ? '' : `<button class="grip" aria-label="Перетащить: ${esc(song.title)}">${icon('grip')}</button>`}
+        </${locked ? 'div' : 'button'}>
+        ${locked ? '' : `<button class="grip" aria-label="Перетащить: ${esc(song.title)}">${icon('grip')}</button>`}
       </div>`).join('') || (past || shared ? '<p class="dropEmpty">В этом сете нет песен</p>' :
         `<button class="dropEmpty pickSet">Перетащите сюда или выберите песни</button>`)}
-    </section>`).join('')
+    </section>`
+  }).join('')
   if (past) return
-  $$('.set').forEach((el,i) => {
+  $$('#sets .set').forEach((el,i) => {
     $$('.pickSet',el).forEach(b => b.onclick = () => pick(current(), i))
     const remove = $('.removeSet',el)
     if (remove) remove.onclick = () => editSets(sets.filter((_, n) => n !== i))
@@ -1135,9 +1169,9 @@ function releaseNotes(back) {
   sheet('Что нового', `<section class="bulletin">
     <p class="edition">DO YOU JAZZ? &nbsp; · &nbsp; ${version}</p>
     <h3>${back ? 'Новое в этой версии' : 'Приложение обновилось'}</h3>
-    <p><b>Правки группы.</b> Под общей программой нажмите «Изменить программу». Меняйте название, дату и порядок песен внутри сетов. Доступно редакторам с личным входом.</p>
-    <p><b>Без сети.</b> Правки сохранятся на устройстве и отправятся при возвращении связи. Открытый на сцене лист по-прежнему переключаете вы.</p>
-    <p><b>Два варианта.</b> Если один сет переставили по-разному, нажмите «Сравнить варианты» и выберите порядок.</p>
+    <p><b>Что изменилось.</b> В истории видны авторы, название и дата до и после правки. У перемещённых песен указаны обе позиции.</p>
+    <p><b>Нужно согласовать.</b> Если правки разошлись, вся группа может открыть оба сет-листа. Решение принято, только когда оба автора выбрали один вариант.</p>
+    <p><b>На сцене.</b> В любом варианте нажмите «Весь лист» → «Открыть на сцене». Переключать лист будете только вы.</p>
     </section>
     <button class="key brass" type="button" id="gotIt">${back ? 'За кулисы' : 'К концертам'}</button>`,
     null,null,back)
@@ -1229,6 +1263,8 @@ async function openStudio(unsaved) {
     // A grant change affects the next screen. Revocation still locks immediately.
     if (page === 'shared') group.refresh()
     else location.reload()
+  },activity => {
+    if (activity > (group.state.latest?.activity || 0)) group.refresh()
   })
   try {
     db = await platform.load(version,!personal())

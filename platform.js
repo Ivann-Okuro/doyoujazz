@@ -49,15 +49,17 @@ export async function programCopy(key, change) {
     return await new Promise((resolve,reject) => {
       const tx = db.transaction('library',change === undefined ? 'readonly' : 'readwrite')
       const store = tx.objectStore('library')
-      // An open 0.0.8 tab can still replace its read-only snapshot on refresh.
-      // Import that copy on first use, but never let it overwrite an outbox.
-      const current = key + ':edits'
+      // Older tabs cannot erase a downloaded comparison on refresh. Migrate
+      // the 0.0.9 queue (including a frozen request) before falling back to 0.0.8.
+      const current = key + ':reviews'
+      const previousKey = key + ':edits'
       let result, failure
       function update(previous) {
         try {
           result = change ? change(previous) : previous
           if (change && result !== previous) {
             store.put(result,current)
+            store.delete(previousKey)
             store.delete(key)
           }
         } catch (e) {
@@ -67,13 +69,18 @@ export async function programCopy(key, change) {
       }
       if (change === null) {
         store.delete(current)
+        store.delete(previousKey)
         store.delete(key)
       } else {
         const read = store.get(current)
         read.onsuccess = () => {
           if (read.result !== undefined) return update(read.result)
-          const legacy = store.get(key)
-          legacy.onsuccess = () => update(legacy.result)
+          const prior = store.get(previousKey)
+          prior.onsuccess = () => {
+            if (prior.result !== undefined) return update(prior.result)
+            const legacy = store.get(key)
+            legacy.onsuccess = () => update(legacy.result)
+          }
         }
       }
       tx.oncomplete = () => resolve(result)
